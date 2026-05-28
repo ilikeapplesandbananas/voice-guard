@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoiceGuard — Live Deepfake Detector</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #141b24;
+      --text: #e8eef5;
+      --muted: #8fa3b8;
+      --accent: #3dd6c6;
+      --warn: #ffb020;
+      --danger: #ff4d6d;
+      --ok: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: radial-gradient(1200px 600px at 10% -10%, #1a2a3a, var(--bg));
+      color: var(--text);
+      min-height: 100vh;
+      padding: 2rem;
+    }
+    h1 { margin: 0 0 0.25rem; font-weight: 600; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); margin-bottom: 2rem; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; max-width: 900px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid #243041;
+      border-radius: 14px;
+      padding: 1.25rem 1.5rem;
+      box-shadow: 0 12px 40px rgba(0,0,0,.35);
+    }
+    .label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .value { font-size: 2.75rem; font-weight: 700; margin-top: 0.25rem; }
+    .bar {
+      height: 10px;
+      border-radius: 999px;
+      background: #1f2a38;
+      margin-top: 1rem;
+      overflow: hidden;
+    }
+    .bar > span {
+      display: block;
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--warn), var(--danger));
+      transition: width 0.35s ease;
+    }
+    .risk {
+      display: inline-block;
+      margin-top: 0.75rem;
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: #1f2a38;
+    }
+    .risk.high { background: rgba(255,77,109,.2); color: var(--danger); }
+    .risk.medium { background: rgba(255,176,32,.15); color: var(--warn); }
+    .risk.low { background: rgba(74,222,128,.15); color: var(--ok); }
+    .risk.uncertain { color: var(--muted); }
+    button {
+      margin-top: 1.5rem;
+      background: var(--accent);
+      color: #04241f;
+      border: none;
+      padding: 0.75rem 1.25rem;
+      border-radius: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .log {
+      margin-top: 1.5rem;
+      max-width: 900px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.8rem;
+      color: var(--muted);
+      max-height: 180px;
+      overflow: auto;
+    }
+    .alert-banner {
+      display: none;
+      margin-top: 1rem;
+      padding: 0.75rem 1rem;
+      border-radius: 10px;
+      background: rgba(255,77,109,.15);
+      border: 1px solid var(--danger);
+      color: var(--danger);
+      font-weight: 600;
+      max-width: 900px;
+    }
+    .alert-banner.show { display: block; }
+  </style>
+</head>
+<body>
+  <h1>VoiceGuard</h1>
+  <p class="sub">Real-time AI-voice detection for calls · RawNet2 on CPU · fallback + chunking</p>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">Synthetic likelihood</div>
+      <div class="value" id="synthetic">—</div>
+      <div class="bar"><span id="syntheticBar"></span></div>
+    </div>
+    <div class="card">
+      <div class="label">Detector confidence</div>
+      <div class="value" id="confidence">—</div>
+      <div class="bar"><span id="confidenceBar"></span></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:1rem; max-width:900px;">
+    <div class="label">Risk level</div>
+    <span class="risk uncertain" id="risk">—</span>
+    <div style="margin-top:0.5rem; color: var(--muted); font-size: 0.85rem;">
+      Source: <span id="source">—</span> · Latency: <span id="latency">—</span> ms
+    </div>
+  </div>
+
+  <div class="alert-banner" id="alertBanner">⚠ Possible AI-generated voice detected</div>
+
+  <button id="startBtn">Start live monitor</button>
+  <button id="stopBtn" disabled>Stop</button>
+
+  <div class="log" id="log"></div>
+
+  <script>
+    const syntheticEl = document.getElementById("synthetic");
+    const confidenceEl = document.getElementById("confidence");
+    const syntheticBar = document.getElementById("syntheticBar");
+    const confidenceBar = document.getElementById("confidenceBar");
+    const riskEl = document.getElementById("risk");
+    const sourceEl = document.getElementById("source");
+    const latencyEl = document.getElementById("latency");
+    const logEl = document.getElementById("log");
+    const alertBanner = document.getElementById("alertBanner");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+
+    let ws = null;
+
+    function update(data) {
+      syntheticEl.textContent = data.synthetic_pct.toFixed(1) + "%";
+      confidenceEl.textContent = data.confidence_pct.toFixed(1) + "%";
+      syntheticBar.style.width = data.synthetic_pct + "%";
+      confidenceBar.style.width = data.confidence_pct + "%";
+      riskEl.textContent = data.risk.toUpperCase();
+      riskEl.className = "risk " + data.risk;
+      sourceEl.textContent = data.source;
+      latencyEl.textContent = data.latency_ms.toFixed(0);
+      alertBanner.classList.toggle("show", !!data.alert);
+      const line = `[${new Date().toLocaleTimeString()}] synth=${data.synthetic_pct.toFixed(1)}% conf=${data.confidence_pct.toFixed(1)}% ${data.risk}`;
+      logEl.textContent = line + "\n" + logEl.textContent;
+    }
+
+    startBtn.onclick = () => {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/live`);
+      ws.onmessage = (ev) => update(JSON.parse(ev.data));
+      ws.onclose = () => { startBtn.disabled = false; stopBtn.disabled = true; };
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+    };
+
+    stopBtn.onclick = () => {
+      if (ws) ws.close();
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+    };
+  </script>
+</body>
+</html>

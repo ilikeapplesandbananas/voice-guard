@@ -1,0 +1,34 @@
+audio:
+  sample_rate: 16000
+  # RawNet2 expects ~4s windows (ASVspoof baseline)
+  chunk_samples: 64600
+  # Hop for real-time updates (~0.75s at 16 kHz)
+  hop_samples: 12000
+  # Overlap fraction used when stitching partial windows
+  overlap_ratio: 0.5
+  min_rms_db: -45.0
+
+detection:
+  # Alert when synthetic probability exceeds this (0-100)
+  alert_threshold: 72
+  uncertain_band: 12
+  # EMA smoothing for displayed score
+  ema_alpha: 0.35
+  # Require N consecutive suspicious chunks before HIGH alert
+  consecutive_alert_chunks: 2
+
+models:
+  rawnet_weights: weights/rawnet2_asvspoof.pth
+  onnx_path: weights/rawnet2.onnx
+  prefer_onnx: true
+  device: cpu
+
+fallback:
+  # Drop to spectral heuristics when primary fails or SNR is poor
+  enable_spectral: true
+  # Minimum confidence to trust primary alone
+  primary_min_confidence: 0.55
+
+server:
+  host: 127.0.0.1
+  port: 8765

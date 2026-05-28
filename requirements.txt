@@ -1,0 +1,20 @@
+# Core ML (CPU)
+torch>=2.0
+numpy>=1.24
+scipy>=1.11
+librosa>=0.10
+
+# Real-time audio
+sounddevice>=0.4.6
+
+# Web dashboard
+fastapi>=0.110
+uvicorn[standard]>=0.27
+websockets>=12.0
+
+# Config / export
+pyyaml>=6.0
+onnxruntime>=1.17
+
+# Weight download helper
+gdown>=5.0
