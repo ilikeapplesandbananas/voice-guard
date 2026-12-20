@@ -4,22 +4,33 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "voiceguard"
-version = "1.0.0"
-description = "Real-time AI-voice (deepfake) detector for audio calls"
+version = "2.0.0"
+description = "Hardened real-time AI-voice (deepfake) forensics detector using Hugging Face ONNX ensembles"
 readme = "README.md"
+license = {text = "MIT"}
 requires-python = ">=3.10"
 dependencies = [
-  "torch>=2.0",
   "numpy>=1.24",
   "scipy>=1.11",
   "librosa>=0.10",
+  "soundfile>=0.12",
   "sounddevice>=0.4.6",
+  "onnxruntime>=1.17",
   "fastapi>=0.110",
   "uvicorn[standard]>=0.27",
   "websockets>=12.0",
+  "python-multipart>=0.0.9",
   "pyyaml>=6.0",
-  "onnxruntime>=1.17",
-  "gdown>=5.0",
+  "torch>=2.0",
+  "huggingface-hub>=0.23",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "httpx>=0.27",
+  "ruff>=0.4",
+  "scikit-learn>=1.3",
 ]
 
 [project.scripts]
@@ -27,3 +38,16 @@ voiceguard = "voiceguard.app.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+line-length = 100
+indent-width = 2
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

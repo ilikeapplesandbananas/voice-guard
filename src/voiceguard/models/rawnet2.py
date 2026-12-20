@@ -1,8 +1,7 @@
-"""RawNet2 anti-spoofing backbone (ASVspoof 2021 LA baseline architecture)."""
+"""RawNet2 anti-spoofing backbone (ASVspoof 2021 LA/DF baseline compatible)."""
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from typing import Any
 
 import numpy as np
@@ -12,15 +11,15 @@ import torch.nn.functional as F
 from torch import Tensor
 
 RAWNET_MODEL_CONFIG: dict[str, Any] = {
-    "nb_samp": 64600,
-    "first_conv": 1024,
-    "in_channels": 1,
-    "filts": [20, [20, 20], [20, 128], [128, 128]],
-    "blocks": [2, 4],
-    "nb_fc_node": 1024,
-    "gru_node": 1024,
-    "nb_gru_layer": 3,
-    "nb_classes": 2,
+  "nb_samp": 64600,
+  "first_conv": 1024,
+  "in_channels": 1,
+  "filts": [20, [20, 20], [20, 128], [128, 128]],
+  "blocks": [2, 4],
+  "nb_fc_node": 1024,
+  "gru_node": 1024,
+  "nb_gru_layer": 3,
+  "nb_classes": 2,
 }
 
 
@@ -85,9 +84,15 @@ class SincConv(nn.Module):
 
 
 class ResidualBlock(nn.Module):
-  def __init__(self, nb_filts: list[int], first: bool = False) -> None:
+  def __init__(
+    self,
+    nb_filts: list[int],
+    first: bool = False,
+    asvspoof_compat: bool = True,
+  ) -> None:
     super().__init__()
     self.first = first
+    self.asvspoof_compat = asvspoof_compat
     if not self.first:
       self.bn1 = nn.BatchNorm1d(nb_filts[0])
     self.lrelu = nn.LeakyReLU(0.3)
@@ -101,9 +106,15 @@ class ResidualBlock(nn.Module):
 
   def forward(self, x: Tensor) -> Tensor:
     identity = x
-    out = self.bn1(x) if not self.first else x
-    out = self.lrelu(out)
-    out = self.conv1(out)
+    if self.asvspoof_compat:
+      # Official ASVspoof 2021 LA/DF Baseline-RawNet2 forward behavior:
+      # `conv1` consumes raw `x` directly, matching pretrained checkpoint weights.
+      if not self.first:
+        _ = self.lrelu(self.bn1(x))
+      out = self.conv1(x)
+    else:
+      out = self.lrelu(self.bn1(x)) if not self.first else x
+      out = self.conv1(out)
     out = self.bn2(out)
     out = self.lrelu(out)
     out = self.conv2(out)
@@ -115,9 +126,15 @@ class ResidualBlock(nn.Module):
 class RawNet2(nn.Module):
   """End-to-end anti-spoofing RawNet2 (ICASSP 2021 / ASVspoof baseline)."""
 
-  def __init__(self, d_args: dict[str, Any], device: torch.device | str = "cpu") -> None:
+  def __init__(
+    self,
+    d_args: dict[str, Any],
+    device: torch.device | str = "cpu",
+    asvspoof_compat: bool = True,
+  ) -> None:
     super().__init__()
     self.device = device
+    self.asvspoof_compat = asvspoof_compat
     self.Sinc_conv = SincConv(
       device=device,
       out_channels=d_args["filts"][0],
@@ -129,12 +146,12 @@ class RawNet2(nn.Module):
     f1 = list(d_args["filts"][1])
     f2 = list(d_args["filts"][2])
     f2_deep = [f2[1], f2[1]]
-    self.block0 = nn.Sequential(ResidualBlock(f1, first=True))
-    self.block1 = nn.Sequential(ResidualBlock(f1))
-    self.block2 = nn.Sequential(ResidualBlock(f2))
-    self.block3 = nn.Sequential(ResidualBlock(f2_deep))
-    self.block4 = nn.Sequential(ResidualBlock(f2_deep))
-    self.block5 = nn.Sequential(ResidualBlock(f2_deep))
+    self.block0 = nn.Sequential(ResidualBlock(f1, first=True, asvspoof_compat=asvspoof_compat))
+    self.block1 = nn.Sequential(ResidualBlock(f1, asvspoof_compat=asvspoof_compat))
+    self.block2 = nn.Sequential(ResidualBlock(f2, asvspoof_compat=asvspoof_compat))
+    self.block3 = nn.Sequential(ResidualBlock(f2_deep, asvspoof_compat=asvspoof_compat))
+    self.block4 = nn.Sequential(ResidualBlock(f2_deep, asvspoof_compat=asvspoof_compat))
+    self.block5 = nn.Sequential(ResidualBlock(f2_deep, asvspoof_compat=asvspoof_compat))
     self.avgpool = nn.AdaptiveAvgPool1d(1)
     self.fc_attention0 = self._attention_fc(f1[-1], f1[-1])
     self.fc_attention1 = self._attention_fc(f1[-1], f1[-1])
@@ -187,5 +204,5 @@ class RawNet2(nn.Module):
       return float(probs[0, 0].item())
 
 
-def build_rawnet2(device: str = "cpu") -> RawNet2:
-  return RawNet2(RAWNET_MODEL_CONFIG, device=device).eval()
+def build_rawnet2(device: str = "cpu", asvspoof_compat: bool = True) -> RawNet2:
+  return RawNet2(RAWNET_MODEL_CONFIG, device=device, asvspoof_compat=asvspoof_compat).eval()

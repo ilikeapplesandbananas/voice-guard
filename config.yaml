@@ -1,34 +1,47 @@
 audio:
   sample_rate: 16000
-  # RawNet2 expects ~4s windows (ASVspoof baseline)
+  # Analysis window: 64,600 samples (~4.04s at 16 kHz, matches AASIST & RawNet2)
   chunk_samples: 64600
-  # Hop for real-time updates (~0.75s at 16 kHz)
+  # Hop for real-time updates (0.75s at 16 kHz)
   hop_samples: 12000
-  # Overlap fraction used when stitching partial windows
-  overlap_ratio: 0.5
-  min_rms_db: -45.0
+  # Raw RMS dBFS silence gate (checked BEFORE any normalization)
+  min_rms_db: -42.0
+  # Minimum active speech-frame ratio (0.0-1.0) required to run neural scoring
+  vad_min_speech_ratio: 0.15
 
 detection:
   # Alert when synthetic probability exceeds this (0-100)
-  alert_threshold: 72
-  uncertain_band: 12
-  # EMA smoothing for displayed score
-  ema_alpha: 0.35
-  # Require N consecutive suspicious chunks before HIGH alert
+  alert_threshold: 70.0
+  uncertain_band: 12.0
+  # EMA smoothing factor for live stream (0 < alpha <= 1)
+  ema_alpha: 0.45
+  # Require N consecutive HIGH-risk chunks before raising alert banner
   consecutive_alert_chunks: 2
 
 models:
+  # Primary modern Hugging Face ONNX models (verified via SHA-256 at startup)
+  spectra_onnx: weights/spectra_aasist3_int8.onnx
+  wav2vec2_onnx: weights/wav2vec2_antideepfake.onnx
+  enable_spectra: true
+  enable_wav2vec2: true
+  # Relative fusion weights when both neural models are active
+  spectra_weight: 0.55
+  wav2vec2_weight: 0.45
+  # Legacy RawNet2 (opt-in; disabled by default when HF ONNX models are used)
+  enable_rawnet2: false
   rawnet_weights: weights/rawnet2_asvspoof.pth
   onnx_path: weights/rawnet2.onnx
   prefer_onnx: true
   device: cpu
+  # Fail-closed SHA-256 verification against pinned hashes / weights/manifest.json
+  verify_integrity: true
 
 fallback:
-  # Drop to spectral heuristics when primary fails or SNR is poor
+  # Only used when NO verified neural models are loaded (capped confidence)
   enable_spectral: true
-  # Minimum confidence to trust primary alone
   primary_min_confidence: 0.55
 
 server:
   host: 127.0.0.1
   port: 8765
+  max_upload_mb: 25

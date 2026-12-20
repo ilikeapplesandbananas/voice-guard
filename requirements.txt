@@ -1,20 +1,20 @@
-# Core ML (CPU)
-torch>=2.0
+# Core ML & ONNX inference (CPU)
 numpy>=1.24
 scipy>=1.11
 librosa>=0.10
+soundfile>=0.12
+onnxruntime>=1.17
+torch>=2.0
 
-# Real-time audio
+# Real-time audio capture
 sounddevice>=0.4.6
 
-# Web dashboard
+# Hardened web forensics console
 fastapi>=0.110
 uvicorn[standard]>=0.27
 websockets>=12.0
+python-multipart>=0.0.9
 
-# Config / export
+# Config & Hugging Face model/dataset helpers
 pyyaml>=6.0
-onnxruntime>=1.17
-
-# Weight download helper
-gdown>=5.0
+huggingface-hub>=0.23

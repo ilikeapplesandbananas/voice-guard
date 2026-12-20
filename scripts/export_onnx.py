@@ -11,8 +11,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from voiceguard.config import load_config
-from voiceguard.models.rawnet2 import build_rawnet2
+from voiceguard.config import load_config  # noqa: E402
+from voiceguard.models.rawnet2 import build_rawnet2  # noqa: E402
 
 cfg = load_config()
 weights = Path(cfg.models.rawnet_weights)

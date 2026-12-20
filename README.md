@@ -1,148 +1,151 @@
-# VoiceGuard
+# VoiceGuard v2.0
 
 [![GitHub](https://img.shields.io/badge/github-ilikeapplesandbananas%2Fvoice--guard-blue)](https://github.com/ilikeapplesandbananas/voice-guard)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Real-time **AI-voice (deepfake) detector** for audio calls (Zoom, Teams, Meet). Runs **RawNet2** anti-spoofing on **CPU** with explicit **chunking**, **fallback detectors**, and **0–100% confidence scoring**.
+Hardened real-time **AI-voice (deepfake) forensics console** for audio calls (Zoom, Teams, Meet) and offline clips. Runs a **SHA-256-verified Hugging Face ONNX ensemble** on **CPU** with raw-RMS/VAD silence gating, agreement-aware confidence scoring, and strict localhost security controls.
 
-## Threat model
+**UI Design (Figma):** [VoiceGuard — Acoustic Forensics Console](https://www.figma.com/design/kNzkMgJLxkIvLygRNUP6jF)
 
-| Scenario | Mitigation |
-|----------|------------|
-| TTS / voice-clone on a live call | RawNet2 trained on ASVspoof spoof attacks |
-| Compressed VoIP audio | 16 kHz mono + overlapping chunks |
-| Model load failure / edge silence | Spectral fallback → safe uncertain mode |
-| False alarms on short glitches | EMA smoothing + consecutive-chunk alert gate |
+## What Changed in v2.0
+
+- **Security & Tamper-Resistance**
+  - Removed silent `ssl.CERT_NONE` fallback — model downloads enforce strict TLS and verify pinned **SHA-256 hashes** before atomic replacement.
+  - Added Zip Slip protection and size caps on archive extraction.
+  - Removed unsafe `torch.load(..., weights_only=False)` pickle fallback and deleted the legacy `hw_5` pickle script.
+  - Added fail-closed startup integrity verification (`weights/manifest.json` + pinned hashes in `src/voiceguard/security.py`).
+  - Locked down FastAPI server against **Cross-Site WebSocket Hijacking (CSWSH)** with strict `Origin` header validation + `HttpOnly; SameSite=Strict` cryptographic session token auth.
+  - Removed arbitrary-path `/ws/file` (eliminated path traversal and Windows NTLM UNC risk); replaced with magic-byte-validated multipart upload `POST /api/analyze`.
+  - Added strict CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and single active `/ws/live` capture lock.
+- **Detection Accuracy & Pipeline**
+  - Replaced legacy RawNet2 default with a dual **Hugging Face ONNX ensemble** (`Spectra-AASIST3 INT8` + `Wav2Vec2-Small-AntiDeepfake`), keeping RawNet2 (`asvspoof_compat=True`) as an opt-in backend.
+  - Fixed the silence gate bug (raw `rms_db` + speech-band VAD run **before** any normalization, and silence returns `SAFE` immediately instead of routing to spectral heuristics).
+  - Replaced `deque[float]` chunker with a NumPy buffer, wired `flush()` for clips shorter than 4 seconds, added per-connection session isolation, and fixed cold-start EMA scoring.
+  - Auto-probed Windows WASAPI / Stereo Mix / VB-Audio Cable native sample rates & channels with resampling to 16 kHz mono.
+- **UI Console**
+  - Redesigned from the ground up in Figma as a matte-obsidian Acoustic Forensics Console with zero external CDNs, SHA-256 integrity status, audio device selector, live VU/VAD meter, drag-and-drop File Forensics, Steel-Blue Confidence gauge, per-model breakdown, 60s Canvas timeline sparkline, structured event log table (capped at 200 rows + JSON export), alert chime toggle, and responsive compact call overlay layout.
+
+## Hugging Face Models
+
+| Model | Source | Format | Preprocessing | License |
+|---|---|---|---|---|
+| **Spectra-AASIST3 INT8** | [`Limitless-8/spectra-aasist3-int8-audio-deepfake`](https://huggingface.co/Limitless-8/spectra-aasist3-int8-audio-deepfake) | ONNX INT8 (~347 MB) | 16 kHz, 64,600 samples, pre-emphasis `0.97` | Apache-2.0 |
+| **Wav2Vec2-Small-AntiDeepfake** | [`SpeechAntiSpoofingBenchmarks/Wav2Vec2-Small-AntiDeepfake`](https://huggingface.co/SpeechAntiSpoofingBenchmarks/Wav2Vec2-Small-AntiDeepfake) | ONNX FP32 (~360 MB) | 16 kHz, 64,000 samples, per-utterance layer norm | CC-BY-NC-SA-4.0 |
+
+> **Research & licensing notice:** `Wav2Vec2-Small-AntiDeepfake` carries a non-commercial license (`CC-BY-NC-SA-4.0`). Disable `enable_wav2vec2` in `config.yaml` if deploying strictly under Apache-2.0/MIT terms. Output probabilities are decision-support signals, not standalone forensic evidence.
 
 ## Architecture
 
-```
-Mic / Loopback → Chunker (4s window, 0.75s hop)
-                      ↓
-              FallbackDetectorChain
-                 ├─ RawNet2 (PyTorch / ONNX CPU)
-                 ├─ Spectral heuristics (phase, LFCC, HF ratio)
-                 └─ Safe gate (silence)
-                      ↓
-              SessionScorer (EMA + alert)
-                      ↓
-           CLI / WebSocket dashboard
+```text
+Mic / Loopback / Upload → Resample (16 kHz mono) → NumPy SlidingWindowChunker (4.04s, 0.75s hop)
+                                                          ↓
+                                              Raw RMS + Speech-Band VAD Gate
+                                               ├─ Silence / non-speech → SAFE
+                                               └─ Speech → Verified ONNX Ensemble
+                                                            ├─ Spectra-AASIST3 INT8 (0.55)
+                                                            └─ Wav2Vec2-Small-AD (0.45)
+                                                          ↓
+                                              SessionScorer (Cold-start EMA + Alert Streak)
+                                                          ↓
+                                              CLI / Hardened FastAPI Console
 ```
 
-## Quick start
+## Quick Start
 
-### Windows Command Prompt (cmd.exe) — easiest
+```bash
+git clone https://github.com/ilikeapplesandbananas/voice-guard.git
+cd voice-guard
+
+python -m venv .venv
+.venv\Scripts\activate          # Windows (or source .venv/bin/activate on macOS/Linux)
+pip install -e ".[dev]"
+
+# Download & SHA-256-verify Hugging Face ONNX models
+python scripts/download_weights.py --model all
+
+# List audio input devices (look for [LOOPBACK] for Zoom/Teams/Meet)
+voiceguard devices
+
+# Analyze a file (supports < 4s clips via flush)
+voiceguard file path/to/sample.wav
+
+# Monitor live microphone or loopback device
+voiceguard live --device 1
+
+# Launch the hardened web forensics console
+voiceguard serve
+```
+
+Open **http://127.0.0.1:8765** after `voiceguard serve`.
+
+### Windows Command Prompt helpers
 
 ```bat
-cd C:\Users\tleph\.cursor\projects\C-Users-tleph-AppData-Local-Temp-475aeaa3-240a-4d2e-ac93-6dc9d5cb982d\voiceguard
-
-python scripts\download_weights.py
-python scripts\export_onnx.py
-
-demo.cmd
+setup.cmd
 voiceguard.cmd devices
-voiceguard.cmd file samples\test_voice.wav
 voiceguard.cmd live --device 1
 serve.cmd
 ```
 
-Use `voiceguard.cmd` instead of `python -m voiceguard...` — it sets `PYTHONPATH` for you.
-
-Optional one-time install (then `python -m voiceguard.app.cli` works without `.cmd`):
-
-```bat
-setup.cmd
-```
-
-**Do not paste PowerShell lines into cmd.exe:** `$env:PYTHONPATH="src"` and lines starting with `#` will fail in cmd.
-
-### PowerShell
-
-```powershell
-cd voiceguard
-$env:PYTHONPATH = "src"
-python -m voiceguard.app.cli devices
-```
-
-### All platforms (venv + pip)
-
-```bash
-cd voiceguard
-python -m venv .venv
-.venv\Scripts\activate          # Windows
-pip install -e .
-
-python scripts/download_weights.py
-python scripts/export_onnx.py
-python -m voiceguard.app.cli devices
-python -m voiceguard.app.cli live --device 1
-python -m voiceguard.app.cli file path\to\sample.wav
-python -m voiceguard.app.cli serve
-```
-
-Open http://127.0.0.1:8765 after `serve`.
-
-### Monitoring Zoom / Teams on Windows
+### Monitoring Zoom / Teams / Meet on Windows
 
 1. Enable **Stereo Mix** or install **VB-Audio Cable** / **VoiceMeeter**.
-2. Set the meeting app output to that device.
-3. Run `voiceguard devices` and pass `--device <index>` for the loopback input.
+2. Route your meeting app's speaker output to that virtual device.
+3. Select the `[Loopback]` entry in the web console dropdown or run `voiceguard live --device <index>`.
 
-## Scores explained
+## Benchmarking & Optional Dataset Evaluation
 
-| Field | Meaning |
-|-------|---------|
-| **Synthetic %** | 0–100 — estimated probability the voice is AI-generated |
-| **Confidence %** | 0–100 — how trustworthy this reading is (drops on silence, fallback, partial windows) |
-| **Risk** | `low` / `medium` / `high` / `uncertain` |
-| **Alert** | Fires after N consecutive high-risk chunks (configurable) |
+Verified on a balanced 20-clip Hugging Face subset from [`garystafford/deepfake-audio-detection`](https://huggingface.co/datasets/garystafford/deepfake-audio-detection) (10 real YouTube human recordings vs. 10 modern ElevenLabs AI clones, CC-BY-4.0):
 
-Edit thresholds in `config.yaml`.
+| Model | Accuracy | Precision | Recall | FPR | ROC-AUC | EER | Real Mean | Fake Mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Spectra-AASIST3 INT8** | 90.0% | 100.0% | 80.0% | 0.0% | 0.950 | 5.0% | 0.0% | 83.9% |
+| **Wav2Vec2-Small-AD** | 70.0% | 100.0% | 40.0% | 0.0% | 1.000 | 0.0% | 0.0% | 42.3% |
+| **Ensemble (0.55 / 0.45)** | **90.0%** | **100.0%** | **80.0%** | **0.0%** | **1.000** | **0.0%** | **0.0%** | **65.2%** |
 
-## Improving the model (training)
+Reproduce locally:
 
-Live mode **does not train** the network — it only runs frozen weights. To get better detection, collect labeled clips and **fine-tune offline**. See **[docs/TRAINING.md](docs/TRAINING.md)**.
-
-Quick fine-tune (PowerShell):
-
-```powershell
-$env:PYTHONPATH = "src"
-# Add WAVs: data/real/ = human, data/fake/ = AI
-python scripts/train_finetune.py --epochs 15
-copy weights\finetuned\rawnet2_finetuned.pth weights\rawnet2_asvspoof.pth
-python scripts/export_onnx.py
+```bash
+python scripts/download_hf_dataset.py --max-per-class 10
+python scripts/evaluate.py
 ```
 
-Or run `train.cmd` in Command Prompt.
+For optional offline RawNet2 fine-tuning, see **[docs/TRAINING.md](docs/TRAINING.md)**.
 
-## Fallback chain (by design)
+## Running Tests & Lint
 
-1. **Primary** — RawNet2 (ONNX if `weights/rawnet2.onnx` exists, else PyTorch).
-2. **Blend** — If primary confidence &lt; 55%, mix with spectral cues.
-3. **Spectral** — Phase derivative, spectral flatness, cepstral shape, HF energy.
-4. **Safe** — 50% synthetic, 15% confidence on silence / total failure.
-
-This mirrors production systems: never trust a single model path blindly.
-
-## Project layout
-
+```bash
+pytest -v
+ruff check src scripts tests
 ```
-voiceguard/
+
+## Project Layout
+
+```text
+voice-guard/
 ├── config.yaml
-├── scripts/download_weights.py
-├── scripts/export_onnx.py
-└── src/voiceguard/
-    ├── models/rawnet2.py
-    ├── detectors/
-    ├── pipeline/
-    ├── audio/capture.py
-    └── app/
+├── scripts/
+│   ├── download_weights.py      # Strict TLS + pinned SHA-256 downloader
+│   ├── download_hf_dataset.py   # Hugging Face evaluation clip fetcher
+│   ├── evaluate.py              # Per-model & ensemble AUC/EER benchmark
+│   ├── export_onnx.py           # Legacy RawNet2 ONNX exporter
+│   ├── train_finetune.py        # Fixed RawNet2 fine-tuning (NLLLoss, dynamic weights, EER/AUC)
+│   └── demo_synthetic.py        # Quick smoke-test tone generator
+├── src/voiceguard/
+│   ├── security.py              # SHA-256 manifest, CSWSH Origin lock, auth, upload magic-byte checks
+│   ├── config.py                # Validated YAML configuration
+│   ├── audio/capture.py         # Adaptive native SR/channel audio capture
+│   ├── features/preprocess.py   # Resampling, pre-emphasis, layer norm, RMS & VAD
+│   ├── detectors/
+│   │   ├── hf_onnx.py           # Spectra-AASIST3 & Wav2Vec2-Small-AntiDeepfake ONNX
+│   │   ├── ensemble.py          # VAD-gated agreement-aware ensemble
+│   │   ├── rawnet.py            # Opt-in RawNet2 (weights_only=True, fail-closed)
+│   │   └── spectral.py          # Low-confidence emergency heuristic fallback
+│   ├── pipeline/                # NumPy chunker, isolated engine, cold-start EMA scorer
+│   └── app/                     # CLI, hardened FastAPI server, Figma-designed static console
+└── tests/                       # Chunker, pipeline, security, CSWSH & isolation tests
 ```
-
-## References
-
-- Tak et al., *End-to-end anti-spoofing with RawNet2*, ICASSP 2021
-- [ASVspoof 2021 RawNet2 baseline](https://github.com/asvspoof-challenge/2021/tree/main/LA/Baseline-RawNet2)
 
 ## License
 
-MIT — model weights are third-party checkpoints for research; verify license before commercial deployment.
+MIT — see [LICENSE](LICENSE). Third-party model weights retain their respective licenses (`Apache-2.0` / `CC-BY-NC-SA-4.0`).

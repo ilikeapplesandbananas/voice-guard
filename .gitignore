@@ -13,10 +13,13 @@ venv/
 .mypy_cache/
 .ruff_cache/
 
-# Model weights (download via scripts/download_weights.py — too large for Git)
+# Model weights & local integrity manifest (download via scripts/download_weights.py)
 weights/*.pth
 weights/*.onnx
 weights/*.zip
+weights/*.part
+weights/manifest.json
+weights/.manifest.json.tmp
 weights/pre_trained_DF_RawNet2/
 weights/finetuned/
 

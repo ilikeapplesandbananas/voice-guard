@@ -1,4 +1,4 @@
-"""Microphone and loopback capture for call monitoring."""
+"""Microphone and loopback capture with Windows WASAPI/Stereo Mix fallback probing."""
 
 from __future__ import annotations
 
@@ -16,26 +16,48 @@ try:
 except ImportError:  # pragma: no cover
   sd = None
 
+LOOPBACK_KEYWORDS = (
+  "stereo mix",
+  "vb-audio",
+  "cable output",
+  "voicemeeter",
+  "loopback",
+  "what u hear",
+  "blackhole",
+  "monitor of",
+  "wave out",
+)
+
+
+def is_loopback_device(name: str) -> bool:
+  low = name.lower()
+  return any(kw in low for kw in LOOPBACK_KEYWORDS)
+
 
 def list_devices() -> list[dict]:
   if sd is None:
     return []
   devices = []
   for idx, dev in enumerate(sd.query_devices()):
+    inputs = int(dev["max_input_channels"])
+    if inputs <= 0:
+      continue
+    name = str(dev["name"])
     devices.append(
       {
         "index": idx,
-        "name": dev["name"],
-        "inputs": int(dev["max_input_channels"]),
+        "name": name,
+        "inputs": inputs,
         "outputs": int(dev["max_output_channels"]),
-        "default_sr": dev["default_samplerate"],
+        "default_sr": int(round(float(dev["default_samplerate"]))),
+        "is_loopback": is_loopback_device(name),
       }
     )
   return devices
 
 
 class AudioStreamCapture:
-  """Non-blocking capture with a thread-safe queue."""
+  """Non-blocking capture that automatically adapts to native device SR/channels."""
 
   def __init__(
     self,
@@ -46,10 +68,12 @@ class AudioStreamCapture:
   ) -> None:
     if sd is None:
       raise RuntimeError("sounddevice is not installed")
-    self.sample_rate = sample_rate
+    self.requested_sample_rate = sample_rate
+    self.actual_sample_rate = sample_rate
     self.blocksize = blocksize
     self.device = device
-    self.channels = channels
+    self.requested_channels = channels
+    self.actual_channels = channels
     self._queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=64)
     self._stream: sd.InputStream | None = None
     self._running = False
@@ -57,7 +81,10 @@ class AudioStreamCapture:
   def _callback(self, indata, frames, time_info, status) -> None:  # noqa: ARG002
     if status:
       logger.debug("Audio status: %s", status)
-    mono = np.mean(indata, axis=1).astype(np.float32) if indata.ndim > 1 else indata[:, 0].copy()
+    if indata.ndim > 1:
+      mono = np.mean(indata, axis=1, dtype=np.float32) if indata.shape[1] > 1 else indata[:, 0].copy()
+    else:
+      mono = np.asarray(indata, dtype=np.float32).copy()
     try:
       self._queue.put_nowait(mono)
     except queue.Full:
@@ -65,31 +92,66 @@ class AudioStreamCapture:
         self._queue.get_nowait()
       except queue.Empty:
         pass
-      self._queue.put_nowait(mono)
+      try:
+        self._queue.put_nowait(mono)
+      except queue.Full:
+        pass
+
+  def _candidate_configs(self) -> list[tuple[int, int]]:
+    candidates: list[tuple[int, int]] = [(self.requested_sample_rate, self.requested_channels)]
+    try:
+      dev_info = sd.query_devices(self.device, kind="input")
+      native_sr = int(round(float(dev_info.get("default_samplerate") or self.requested_sample_rate)))
+      max_ch = int(dev_info.get("max_input_channels") or 1)
+      native_ch = min(max_ch, 2) if max_ch >= 2 else 1
+      for sr in (self.requested_sample_rate, native_sr, 48000, 44100):
+        for ch in (self.requested_channels, native_ch, 2):
+          if ch <= max_ch and (sr, ch) not in candidates:
+            candidates.append((sr, ch))
+    except Exception:  # noqa: BLE001
+      pass
+    return candidates
 
   def start(self) -> None:
-    self._stream = sd.InputStream(
-      samplerate=self.sample_rate,
-      blocksize=self.blocksize,
-      device=self.device,
-      channels=self.channels,
-      dtype="float32",
-      callback=self._callback,
-    )
-    self._stream.start()
-    self._running = True
-    logger.info(
-      "Capture started: device=%s sr=%s block=%s",
-      self.device,
-      self.sample_rate,
-      self.blocksize,
-    )
+    last_err: Exception | None = None
+    for sr, ch in self._candidate_configs():
+      scaled_block = max(256, int(round(self.blocksize * (sr / self.requested_sample_rate))))
+      try:
+        stream = sd.InputStream(
+          samplerate=sr,
+          blocksize=scaled_block,
+          device=self.device,
+          channels=ch,
+          dtype="float32",
+          callback=self._callback,
+        )
+        stream.start()
+        self._stream = stream
+        self.actual_sample_rate = sr
+        self.actual_channels = ch
+        self._running = True
+        logger.info(
+          "Capture started: device=%s sr=%s (req=%s) ch=%s block=%s",
+          self.device,
+          sr,
+          self.requested_sample_rate,
+          ch,
+          scaled_block,
+        )
+        return
+      except Exception as exc:  # noqa: BLE001
+        last_err = exc
+        continue
+    raise RuntimeError(f"Could not open audio input device {self.device}: {last_err}")
 
   def stop(self) -> None:
     self._running = False
-    if self._stream:
-      self._stream.stop()
-      self._stream.close()
+    if self._stream is not None:
+      try:
+        self._stream.stop()
+        self._stream.close()
+      except Exception:  # noqa: BLE001
+        pass
       self._stream = None
 
   def blocks(self) -> Iterator[np.ndarray]:
