@@ -1,11 +1,15 @@
 # VoiceGuard v2.0
 
+[![Live Site](https://img.shields.io/badge/live%20site-GitHub%20Pages-22c55e)](https://ilikeapplesandbananas.github.io/voice-guard/)
 [![GitHub](https://img.shields.io/badge/github-ilikeapplesandbananas%2Fvoice--guard-blue)](https://github.com/ilikeapplesandbananas/voice-guard)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Hardened real-time **AI-voice (deepfake) forensics console** for audio calls (Zoom, Teams, Meet) and offline clips. Runs a **SHA-256-verified Hugging Face ONNX ensemble** on **CPU** with raw-RMS/VAD silence gating, agreement-aware confidence scoring, and strict localhost security controls.
 
+**Live Web Console (GitHub Pages):** https://ilikeapplesandbananas.github.io/voice-guard/
 **UI Design (Figma):** [VoiceGuard — Acoustic Forensics Console](https://www.figma.com/design/kNzkMgJLxkIvLygRNUP6jF)
+
+> **Static Web Demo vs. Local ONNX Server:** The GitHub Pages site runs 100% client-side in your browser (interactive Hugging Face benchmark replays, live mic VU/VAD preview, and local file acoustic inspection — zero audio uploaded). For the full `Spectra-AASIST3 INT8 + Wav2Vec2-Small-AntiDeepfake` neural ensemble (`ROC-AUC 1.000`), run `voiceguard serve` locally.
 
 ## What Changed in v2.0
 
@@ -124,6 +128,10 @@ ruff check src scripts tests
 ```text
 voice-guard/
 ├── config.yaml
+├── .github/workflows/
+│   ├── ci.yml                   # Ruff lint + pytest CI
+│   └── pages.yml                # GitHub Pages auto-deployment
+├── site/                        # Static GitHub Pages web console demo
 ├── scripts/
 │   ├── download_weights.py      # Strict TLS + pinned SHA-256 downloader
 │   ├── download_hf_dataset.py   # Hugging Face evaluation clip fetcher

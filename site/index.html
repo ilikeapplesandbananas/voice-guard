@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <title>VoiceGuard v2.0 — Acoustic Forensics Console</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-box" aria-hidden="true">
+        <svg viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+          <path d="M8 1L14.5 3.6V8.6C14.5 12.6 11.7 15.4 8 16.8C4.3 15.4 1.5 12.6 1.5 8.6V3.6L8 1Z" />
+          <path d="M5 8.8H6.4L7.4 6.2L8.6 11.4L9.7 8.8H11" stroke-linecap="round" />
+        </svg>
+      </div>
+      <span class="wordmark">VOICEGUARD</span>
+      <span class="version-tag">v2.0</span>
+    </div>
+
+    <div class="status-badges">
+      <div class="badge badge-info">
+        <span class="dot"></span>
+        <span>WEB DEMO · STATIC</span>
+      </div>
+      <div class="badge badge-ok">
+        <span class="dot"></span>
+        <span>SHA-256 VERIFIED MODELS</span>
+      </div>
+      <a class="badge badge-link" href="https://github.com/ilikeapplesandbananas/voice-guard" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
+      <a class="badge badge-link" href="https://www.figma.com/design/kNzkMgJLxkIvLygRNUP6jF" target="_blank" rel="noopener noreferrer">Figma UI</a>
+      <button type="button" class="badge badge-toggle" id="chimeToggle" aria-pressed="true">
+        Alert Chime: <strong id="chimeState">ON</strong>
+      </button>
+    </div>
+  </header>
+
+  <div class="mode-notice">
+    <strong>Client-Side Web Demo:</strong> Runs 100% locally in your browser with zero audio uploaded — inspect live microphone levels, analyze audio files with Web Audio VAD/spectral heuristics, or replay verified Hugging Face benchmark outputs. For the full <code>Spectra-AASIST3 INT8 + Wav2Vec2-Small-AntiDeepfake</code> ONNX neural ensemble (<code>ROC-AUC 1.000</code>), run <code>voiceguard serve</code> locally.
+  </div>
+
+  <main class="workspace">
+    <!-- LEFT RAIL -->
+    <aside class="left-rail">
+      <section class="panel" aria-labelledby="replaysTitle">
+        <div class="panel-header">
+          <h2 class="eyebrow" id="replaysTitle">Verified Benchmark Replays</h2>
+          <span class="meta-mono">HF EVAL</span>
+        </div>
+        <div class="replay-list" id="replayList">
+          <button type="button" class="replay-card" data-replay="real">
+            <div class="replay-meta">
+              <span class="replay-name">yt_0000_part_001.flac</span>
+              <span class="replay-sub">Real human speech · YouTube</span>
+            </div>
+            <span class="replay-score score-low">0.0%</span>
+          </button>
+
+          <button type="button" class="replay-card" data-replay="fake_high">
+            <div class="replay-meta">
+              <span class="replay-name">el_0001_c_part_004.flac</span>
+              <span class="replay-sub">ElevenLabs AI voice clone</span>
+            </div>
+            <span class="replay-score score-high">97.1%</span>
+          </button>
+
+          <button type="button" class="replay-card" data-replay="fake_med">
+            <div class="replay-meta">
+              <span class="replay-name">el_0003_part_002.flac</span>
+              <span class="replay-sub">ElevenLabs AI · Borderline</span>
+            </div>
+            <span class="replay-score score-med">69.7%</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="liveMicTitle">
+        <div class="panel-header">
+          <h2 class="eyebrow" id="liveMicTitle">Live Mic Preview (Browser)</h2>
+          <span class="stream-status" id="streamStatus">
+            <span class="dot"></span>
+            <span id="streamStatusText">IDLE</span>
+          </span>
+        </div>
+
+        <div class="vu-block">
+          <div class="vu-header">
+            <span class="field-label">Input Level · Speech-Band VAD</span>
+            <span class="mono-val" id="rmsDbLabel">— dBFS</span>
+          </div>
+          <div class="vu-meter" id="vuMeter" aria-label="Microphone input level meter"></div>
+          <div class="vu-footer">
+            <span class="vad-label" id="vadLabel">WAITING FOR AUDIO</span>
+            <span class="meta-mono">Gate: -42 dB</span>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="startMicBtn">Start Mic Preview</button>
+          <button type="button" class="btn btn-secondary" id="stopMicBtn" disabled>Stop</button>
+        </div>
+        <div class="mic-error hidden" id="micError" role="alert"></div>
+
+        <div class="panel-footer">
+          <span class="meta-mono">Web Audio AnalyserNode</span>
+          <span class="meta-mono">300–3400 Hz VAD</span>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="fileInspectorTitle">
+        <div class="panel-header">
+          <h2 class="eyebrow" id="fileInspectorTitle">File Acoustic Inspector</h2>
+        </div>
+
+        <div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="Inspect local audio file">
+          <input type="file" id="fileInput" accept=".wav,.flac,.mp3,.ogg,.m4a" hidden />
+          <div class="dropzone-title" id="dropTitle">Drop audio clip to inspect locally</div>
+          <div class="meta-mono">WAV · FLAC · MP3 · OGG · M4A</div>
+          <div class="dropzone-sub">Decoded in-browser · Never uploaded</div>
+        </div>
+
+        <div class="last-scan hidden" id="lastScanCard">
+          <div class="last-scan-info">
+            <div class="last-scan-name" id="lastScanName">—</div>
+            <div class="last-scan-meta" id="lastScanMeta">—</div>
+          </div>
+          <div class="last-scan-score" id="lastScanScore">—</div>
+        </div>
+      </section>
+
+      <section class="panel security-panel" aria-labelledby="secControlsTitle">
+        <div class="panel-header">
+          <h2 class="eyebrow" id="secControlsTitle">v2.0 Security Controls</h2>
+        </div>
+        <ul class="sec-list">
+          <li><span>CSWSH Origin Lock</span><strong class="ok">ACTIVE</strong></li>
+          <li><span>Token Session Auth</span><strong class="ok">ACTIVE</strong></li>
+          <li><span>Pinned SHA-256 Weights</span><strong class="ok">ENFORCED</strong></li>
+          <li><span>Pickle Deserialization</span><strong class="ok">BLOCKED</strong></li>
+        </ul>
+      </section>
+    </aside>
+
+    <!-- RIGHT WORKSPACE -->
+    <div class="right-workspace">
+      <section class="panel verdict-card" aria-labelledby="verdictLabel">
+        <div class="verdict-top">
+          <div class="verdict-main">
+            <div class="eyebrow" id="verdictLabel">Synthetic Likelihood</div>
+            <div class="verdict-number-row">
+              <div class="verdict-value" id="syntheticValue">—</div>
+              <span class="risk-badge uncertain" id="riskBadge">IDLE</span>
+            </div>
+          </div>
+
+          <div class="verdict-side">
+            <div class="streak-badge hidden" id="alertPill">
+              <span class="dot"></span>
+              <span>ALERT ACTIVE</span>
+            </div>
+            <div class="meta-mono" id="sourceLine">Select a benchmark replay or start mic preview</div>
+          </div>
+        </div>
+
+        <div class="gauge-wrap">
+          <div class="gauge-track">
+            <div class="gauge-fill" id="syntheticFill"></div>
+            <div class="gauge-threshold" title="70% alert threshold"></div>
+          </div>
+          <div class="gauge-scale">
+            <span>0% HUMAN</span>
+            <span>50%</span>
+            <span class="threshold-text">70% THRESHOLD</span>
+            <span>100% SYNTHETIC</span>
+          </div>
+        </div>
+
+        <div class="alert-banner hidden" id="alertBanner" role="alert" aria-live="assertive">
+          <span class="alert-icon" aria-hidden="true">!</span>
+          <span id="alertBannerText">Possible AI-generated voice detected — verify the caller via an out-of-band channel.</span>
+        </div>
+      </section>
+
+      <section class="telemetry-strip" aria-label="Model Telemetry">
+        <div class="metric-card">
+          <div class="eyebrow">Confidence</div>
+          <div class="metric-value" id="confidenceValue">—</div>
+          <div class="mini-track"><span class="mini-fill conf-fill" id="confidenceBar"></span></div>
+          <div class="metric-sub" id="confidenceSub">Calibrated trust</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="eyebrow">Spectra-AASIST3</div>
+          <div class="metric-value" id="spectraValue">—</div>
+          <div class="mini-track"><span class="mini-fill" id="spectraBar"></span></div>
+          <div class="metric-sub">XLS-R + KAN-AASIST3</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="eyebrow">Wav2Vec2-AD</div>
+          <div class="metric-value" id="w2vValue">—</div>
+          <div class="mini-track"><span class="mini-fill" id="w2vBar"></span></div>
+          <div class="metric-sub">RawBoost SSL model</div>
+        </div>
+
+        <div class="metric-card">
+          <div class="eyebrow">Agreement</div>
+          <div class="metric-value" id="agreementValue">—</div>
+          <div class="mini-track"><span class="mini-fill safe-fill" id="agreementBar"></span></div>
+          <div class="metric-sub" id="modeSub">Mode: idle</div>
+        </div>
+      </section>
+
+      <section class="panel timeline-card" aria-labelledby="timelineTitle">
+        <div class="panel-header">
+          <h2 class="eyebrow" id="timelineTitle">60s Synthetic Probability Timeline</h2>
+          <div class="legend">
+            <span><i class="legend-line"></i> Reading %</span>
+            <span><i class="legend-dash"></i> Threshold (70%)</span>
+          </div>
+        </div>
+        <div class="plot-wrap">
+          <canvas id="timelineCanvas" width="840" height="132"></canvas>
+        </div>
+      </section>
+
+      <section class="panel log-card" aria-labelledby="logTitle">
+        <div class="panel-header">
+          <h2 class="eyebrow" id="logTitle">Forensic Event Log</h2>
+          <div class="log-actions">
+            <button type="button" class="btn-ghost" id="clearLogBtn">Clear</button>
+            <button type="button" class="btn-ghost" id="exportLogBtn">Export JSON</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="log-table">
+            <thead>
+              <tr>
+                <th>TIME</th>
+                <th>SYNTH</th>
+                <th>CONF</th>
+                <th>SPECTRA</th>
+                <th>W2V2-AD</th>
+                <th>RISK</th>
+                <th>SOURCE</th>
+                <th>DETAIL</th>
+              </tr>
+            </thead>
+            <tbody id="logBody">
+              <tr class="empty-row">
+                <td colspan="8">Click a benchmark replay, drop an audio clip, or start mic preview.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="bottom-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="eyebrow">Hugging Face Benchmark (20 Clips)</h2>
+            <span class="meta-mono">REAL VS ELEVENLABS</span>
+          </div>
+          <div class="table-wrap">
+            <table class="log-table">
+              <thead>
+                <tr>
+                  <th>MODEL</th>
+                  <th>ACC</th>
+                  <th>PREC</th>
+                  <th>FPR</th>
+                  <th>AUC</th>
+                  <th>EER</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Spectra-AASIST3 INT8</td>
+                  <td>90.0%</td>
+                  <td>100.0%</td>
+                  <td>0.0%</td>
+                  <td>0.950</td>
+                  <td>5.0%</td>
+                </tr>
+                <tr>
+                  <td>Wav2Vec2-Small-AD</td>
+                  <td>70.0%</td>
+                  <td>100.0%</td>
+                  <td>0.0%</td>
+                  <td>1.000</td>
+                  <td>0.0%</td>
+                </tr>
+                <tr class="highlight-row">
+                  <td>Ensemble (0.55 / 0.45)</td>
+                  <td>90.0%</td>
+                  <td>100.0%</td>
+                  <td>0.0%</td>
+                  <td>1.000</td>
+                  <td>0.0%</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="eyebrow">Run Full ONNX Server Locally</h2>
+            <button type="button" class="btn-ghost" id="copySetupBtn">Copy</button>
+          </div>
+          <pre class="code-box" id="setupCode">git clone https://github.com/ilikeapplesandbananas/voice-guard.git
+cd voice-guard
+pip install -e ".[dev]"
+python scripts/download_weights.py --model all
+voiceguard serve</pre>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
