@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 try:
   import sounddevice as sd
-except (ImportError, OSError):  # pragma: no cover (missing libportaudio on headless Linux)
+except Exception:  # noqa: BLE001 (missing libportaudio or no audio daemon on headless Linux)
   sd = None
 
 LOOPBACK_KEYWORDS = (
