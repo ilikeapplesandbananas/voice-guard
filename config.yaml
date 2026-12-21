@@ -25,8 +25,8 @@ models:
   enable_spectra: true
   enable_wav2vec2: true
   # Relative fusion weights when both neural models are active
-  spectra_weight: 0.55
-  wav2vec2_weight: 0.45
+  spectra_weight: 0.60
+  wav2vec2_weight: 0.40
   # Legacy RawNet2 (opt-in; disabled by default when HF ONNX models are used)
   enable_rawnet2: false
   rawnet_weights: weights/rawnet2_asvspoof.pth

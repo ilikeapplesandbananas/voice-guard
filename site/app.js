@@ -2,57 +2,66 @@
   "use strict";
 
   const THRESHOLD = 70;
-  const MAX_TIMELINE = 60;
-  const MAX_LOGS = 150;
-  const VU_SEGMENTS = 24;
+  const METER_SEGMENTS = 22;
+  const MAX_HISTORY = 120;
+  const MAX_MIC_POINTS = 12;
 
-  // Real, verified outputs from scripts/evaluate.py on garystafford/deepfake-audio-detection.
-  const BENCHMARK_REPLAYS = {
+  const SAMPLES = {
     real: {
-      name: "yt_0000_part_001.flac",
-      synthetic_pct: 0.0,
-      confidence_pct: 96.0,
-      spectra_aasist3: 0.0,
-      wav2vec2_ad: 0.0,
-      agreement_pct: 100.0,
+      title: "Human speech",
+      file: "yt_0000_part_001.flac",
+      source: "Sample result",
+      synthetic: 0.0,
+      confidence: 96.0,
       risk: "low",
-      alert: false,
-      source: "hf_benchmark",
-      detail: "real human (eval)",
+      note: "This is a saved model result for the selected sample, not a live detection.",
+      metrics: [
+        ["Confidence", "96.0%"],
+        ["Spectra-AASIST3", "0.0%"],
+        ["Wav2Vec2-AD", "0.0%"],
+        ["Model agreement", "100.0%"],
+      ],
       curve: [0.0, 0.0, 0.1, 0.0, 0.0, 0.0],
     },
     fake_high: {
-      name: "el_0001_c_part_004.flac",
-      synthetic_pct: 97.1,
-      confidence_pct: 90.3,
-      spectra_aasist3: 99.9,
-      wav2vec2_ad: 93.7,
-      agreement_pct: 93.8,
+      title: "ElevenLabs voice clone",
+      file: "el_0001_c_part_004.flac",
+      source: "Sample result",
+      synthetic: 99.4,
+      confidence: 94.7,
       risk: "high",
-      alert: true,
-      source: "hf_benchmark",
-      detail: "ElevenLabs AI (eval)",
-      curve: [62.0, 74.5, 86.2, 92.8, 96.0, 97.1],
+      note: "This is a saved model result for the selected sample, not a live detection.",
+      metrics: [
+        ["Confidence", "94.7%"],
+        ["Spectra-AASIST3", "99.9%"],
+        ["Wav2Vec2-AD", "98.5%"],
+        ["Model agreement", "98.6%"],
+      ],
+      curve: [68.0, 81.4, 91.2, 96.5, 98.4, 99.4],
     },
     fake_med: {
-      name: "el_0003_part_002.flac",
-      synthetic_pct: 69.7,
-      confidence_pct: 34.9,
-      spectra_aasist3: 100.0,
-      wav2vec2_ad: 32.6,
-      agreement_pct: 32.6,
+      title: "Borderline sample",
+      file: "el_0004_c_part_002.flac",
+      source: "Sample result",
+      synthetic: 62.7,
+      confidence: 20.0,
       risk: "medium",
-      alert: false,
-      source: "hf_benchmark",
-      detail: "ElevenLabs borderline",
-      curve: [34.0, 48.2, 59.1, 65.4, 68.0, 69.7],
+      note: "This is a saved model result for the selected sample, not a live detection.",
+      metrics: [
+        ["Confidence", "20.0%"],
+        ["Spectra-AASIST3", "99.9%"],
+        ["Wav2Vec2-AD", "7.0%"],
+        ["Model agreement", "7.1%"],
+      ],
+      curve: [32.0, 44.5, 51.2, 57.8, 60.4, 62.7],
     },
   };
 
   const state = {
-    chimeEnabled: true,
-    timeline: [],
-    logs: [],
+    soundOn: true,
+    curve: [],
+    history: [],
+    currentRisk: "high",
     micStream: null,
     micCtx: null,
     micRaf: null,
@@ -62,67 +71,68 @@
   };
 
   const chimeToggle = document.getElementById("chimeToggle");
-  const chimeState = document.getElementById("chimeState");
-  const replayCards = document.querySelectorAll(".replay-card");
-  const streamStatus = document.getElementById("streamStatus");
-  const streamStatusText = document.getElementById("streamStatusText");
-  const rmsDbLabel = document.getElementById("rmsDbLabel");
+  const dropZone = document.getElementById("dropZone");
+  const fileInput = document.getElementById("fileInput");
+  const chooseBtn = document.getElementById("chooseBtn");
+  const micStatus = document.getElementById("micStatus");
   const vuMeter = document.getElementById("vuMeter");
-  const vadLabel = document.getElementById("vadLabel");
   const startMicBtn = document.getElementById("startMicBtn");
   const stopMicBtn = document.getElementById("stopMicBtn");
   const micError = document.getElementById("micError");
+  const replayRows = document.querySelectorAll(".replay-row");
 
-  const dropZone = document.getElementById("dropZone");
-  const fileInput = document.getElementById("fileInput");
-  const dropTitle = document.getElementById("dropTitle");
-  const lastScanCard = document.getElementById("lastScanCard");
-  const lastScanName = document.getElementById("lastScanName");
-  const lastScanMeta = document.getElementById("lastScanMeta");
-  const lastScanScore = document.getElementById("lastScanScore");
+  const sourcePill = document.getElementById("sourcePill");
+  const sampleTitle = document.getElementById("sampleTitle");
+  const sampleFile = document.getElementById("sampleFile");
+  const bigScore = document.getElementById("bigScore");
+  const interpSub = document.getElementById("interpSub");
+  const gaugeFill = document.getElementById("gaugeFill");
+  const verdictNote = document.getElementById("verdictNote");
 
-  const syntheticValue = document.getElementById("syntheticValue");
-  const riskBadge = document.getElementById("riskBadge");
-  const alertPill = document.getElementById("alertPill");
-  const sourceLine = document.getElementById("sourceLine");
-  const syntheticFill = document.getElementById("syntheticFill");
-  const alertBanner = document.getElementById("alertBanner");
-  const alertBannerText = document.getElementById("alertBannerText");
+  const metricEls = [
+    [document.getElementById("m1Label"), document.getElementById("m1Value")],
+    [document.getElementById("m2Label"), document.getElementById("m2Value")],
+    [document.getElementById("m3Label"), document.getElementById("m3Value")],
+    [document.getElementById("m4Label"), document.getElementById("m4Value")],
+  ];
 
-  const confidenceValue = document.getElementById("confidenceValue");
-  const confidenceBar = document.getElementById("confidenceBar");
-  const spectraValue = document.getElementById("spectraValue");
-  const spectraBar = document.getElementById("spectraBar");
-  const w2vValue = document.getElementById("w2vValue");
-  const w2vBar = document.getElementById("w2vBar");
-  const agreementValue = document.getElementById("agreementValue");
-  const agreementBar = document.getElementById("agreementBar");
-  const modeSub = document.getElementById("modeSub");
-
-  const timelineCanvas = document.getElementById("timelineCanvas");
-  const logBody = document.getElementById("logBody");
+  const chartTitle = document.getElementById("chartTitle");
+  const readingsCanvas = document.getElementById("readingsCanvas");
+  const historyBody = document.getElementById("historyBody");
   const clearLogBtn = document.getElementById("clearLogBtn");
   const exportLogBtn = document.getElementById("exportLogBtn");
-  const copySetupBtn = document.getElementById("copySetupBtn");
-  const setupCode = document.getElementById("setupCode");
 
-  // Build VU segments
-  const vuSegs = [];
-  for (let i = 0; i < VU_SEGMENTS; i++) {
-    const s = document.createElement("span");
-    s.className = "vu-seg";
-    vuMeter.appendChild(s);
-    vuSegs.push(s);
+  // Build 22 meter segments
+  const meterSegs = [];
+  for (let i = 0; i < METER_SEGMENTS; i++) {
+    const seg = document.createElement("span");
+    seg.className = "meter-seg";
+    vuMeter.appendChild(seg);
+    meterSegs.push(seg);
   }
 
-  function colorForPct(pct) {
-    if (pct >= THRESHOLD) return "#ef4444";
-    if (pct >= THRESHOLD - 12) return "#f59e0b";
-    return "#22c55e";
+  function colorForRisk(risk) {
+    if (risk === "high") return "#922C25";
+    if (risk === "medium") return "#78551F";
+    if (risk === "low") return "#234B47";
+    return "#515957";
   }
 
-  function playChime() {
-    if (!state.chimeEnabled) return;
+  function riskClass(risk) {
+    if (risk === "high") return "tone-high";
+    if (risk === "medium") return "tone-med";
+    return "tone-low";
+  }
+
+  function interpText(risk, pct) {
+    if (risk === "high") return "High risk · Above the 70% alert threshold";
+    if (risk === "medium") return "Moderate risk · Below the 70% alert threshold";
+    if (risk === "uncertain") return "Uncertain · Low speech activity or low confidence";
+    return `Low risk · ${pct.toFixed(1)}% synthetic estimate`;
+  }
+
+  function playAlertTone() {
+    if (!state.soundOn) return;
     const now = Date.now();
     if (now - state.lastChimeAt < 4000) return;
     state.lastChimeAt = now;
@@ -134,187 +144,204 @@
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(660, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
-      gain.gain.setValueAtTime(0.05, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.26);
+      osc.frequency.setValueAtTime(580, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(740, ctx.currentTime + 0.14);
+      gain.gain.setValueAtTime(0.04, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
       osc.stop(ctx.currentTime + 0.28);
     } catch (_) {
-      // Blocked until gesture
+      // Blocked until user gesture
     }
   }
 
-  function updateVu(db, speechRatio) {
-    rmsDbLabel.textContent = `${db.toFixed(1)} dBFS`;
-    const norm = Math.max(0, Math.min(1, (db + 60) / 60));
-    const lit = Math.round(norm * VU_SEGMENTS);
-    vuSegs.forEach((el, idx) => {
-      el.className = "vu-seg";
+  function updateMeter(db) {
+    if (!Number.isFinite(db)) {
+      meterSegs.forEach((s) => { s.className = "meter-seg"; });
+      return;
+    }
+    const norm = Math.max(0, Math.min(1, (db + 58) / 56));
+    const lit = Math.round(norm * METER_SEGMENTS);
+    meterSegs.forEach((el, idx) => {
+      el.className = "meter-seg";
       if (idx < lit) {
-        if (idx >= 20) el.classList.add("on-danger");
-        else if (idx >= 16) el.classList.add("on-warn");
-        else el.classList.add("on-safe");
+        if (idx >= 18) el.classList.add("on-high");
+        else if (idx >= 14) el.classList.add("on-med");
+        else el.classList.add("on-low");
       }
     });
-    const pct = Math.round(speechRatio * 100);
-    if (db >= -42 && speechRatio >= 0.15) {
-      vadLabel.textContent = `SPEECH ACTIVE (${pct}%)`;
-      vadLabel.classList.add("active");
-    } else {
-      vadLabel.textContent = `SILENCE / NO SPEECH (${pct}%)`;
-      vadLabel.classList.remove("active");
-    }
   }
 
-  function drawTimeline() {
-    const ctx = timelineCanvas.getContext("2d");
-    const rect = timelineCanvas.getBoundingClientRect();
+  function drawChart(points, risk) {
+    const ctx = readingsCanvas.getContext("2d");
+    const rect = readingsCanvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    const width = Math.max(300, Math.floor(rect.width || 840));
-    const height = Math.max(100, Math.floor(rect.height || 132));
-    if (timelineCanvas.width !== width * dpr || timelineCanvas.height !== height * dpr) {
-      timelineCanvas.width = width * dpr;
-      timelineCanvas.height = height * dpr;
+    const width = Math.max(300, Math.floor(rect.width || 880));
+    const height = 195;
+    if (readingsCanvas.width !== width * dpr || readingsCanvas.height !== height * dpr) {
+      readingsCanvas.width = width * dpr;
+      readingsCanvas.height = height * dpr;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
+    const padLeft = 49;
+    const padRight = 14;
+    const padTop = 8;
+    const padBottom = 17;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
+    const yFor = (val) => padTop + (1 - Math.max(0, Math.min(100, val)) / 100) * plotH;
+
+    // Grid lines: 100% and 0%
+    ctx.strokeStyle = "#D7D8CF";
     ctx.lineWidth = 1;
-    for (const p of [25, 50, 75]) {
-      const y = Math.round(height - (p / 100) * height) + 0.5;
-      ctx.strokeStyle = "#1c212a";
-      ctx.setLineDash([]);
+    ctx.setLineDash([]);
+    for (const v of [100, 0]) {
+      const y = Math.round(yFor(v)) + 0.5;
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
+      ctx.moveTo(padLeft, y);
+      ctx.lineTo(width - padRight, y);
       ctx.stroke();
     }
 
-    const ty = Math.round(height - (THRESHOLD / 100) * height) + 0.5;
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.6)";
-    ctx.setLineDash([6, 4]);
+    // 70% threshold dashed line
+    const y70 = Math.round(yFor(THRESHOLD)) + 0.5;
+    ctx.strokeStyle = "#78551F";
+    ctx.setLineDash([5, 4]);
     ctx.beginPath();
-    ctx.moveTo(0, ty);
-    ctx.lineTo(width, ty);
+    ctx.moveTo(padLeft, y70);
+    ctx.lineTo(width - padRight, y70);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const pts = state.timeline;
-    if (!pts.length) return;
-    const step = width / Math.max(MAX_TIMELINE - 1, 1);
-    const startX = width - (pts.length - 1) * step;
-    const last = pts[pts.length - 1];
-    ctx.strokeStyle = colorForPct(last);
-    ctx.fillStyle = colorForPct(last);
-    ctx.lineWidth = 2;
+    // Y axis labels
+    ctx.font = '400 11px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#515957";
+    ctx.fillText("100%", 0, yFor(100));
+    ctx.fillText("0%", 0, yFor(0));
+    ctx.fillStyle = "#78551F";
+    ctx.fillText("70%", 0, yFor(THRESHOLD));
 
-    if (pts.length === 1) {
-      const y = height - (pts[0] / 100) * (height - 8) - 4;
-      ctx.beginPath();
-      ctx.arc(width - 8, y, 4, 0, Math.PI * 2);
-      ctx.fill();
-      return;
+    if (!points.length) return;
+
+    const n = points.length;
+    const xFor = (i) => (n === 1 ? padLeft + plotW / 2 : padLeft + (i / (n - 1)) * plotW);
+
+    // X axis labels
+    ctx.fillStyle = "#515957";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    for (let i = 0; i < n; i++) {
+      ctx.fillText(String(i + 1), xFor(i), height);
     }
 
-    ctx.beginPath();
-    pts.forEach((v, i) => {
-      const x = startX + i * step;
-      const y = height - (Math.max(0, Math.min(100, v)) / 100) * (height - 8) - 4;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    // Line series
+    const strokeCol = colorForRisk(risk);
+    ctx.strokeStyle = strokeCol;
+    ctx.fillStyle = strokeCol;
+    ctx.lineWidth = 2;
+    if (n > 1) {
+      ctx.beginPath();
+      points.forEach((val, idx) => {
+        const x = xFor(idx);
+        const y = yFor(val);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    // Circular markers
+    points.forEach((val, idx) => {
+      ctx.beginPath();
+      ctx.arc(xFor(idx), yFor(val), 3.2, 0, Math.PI * 2);
+      ctx.fill();
     });
-    ctx.stroke();
   }
 
-  function appendLog(entry) {
-    const empty = logBody.querySelector(".empty-row");
+  function addHistoryRow(entry) {
+    const empty = historyBody.querySelector(".empty-row");
     if (empty) empty.remove();
     const ts = new Date().toLocaleTimeString([], { hour12: false });
-    const row = document.createElement("tr");
-    const cells = [
-      ts,
-      entry.isSafe ? "—" : `${entry.synthetic_pct.toFixed(1)}%`,
-      `${entry.confidence_pct.toFixed(1)}%`,
-      typeof entry.spectra_aasist3 === "number" ? `${entry.spectra_aasist3.toFixed(1)}%` : "—",
-      typeof entry.wav2vec2_ad === "number" ? `${entry.wav2vec2_ad.toFixed(1)}%` : "—",
-      entry.risk.toUpperCase(),
-      entry.source,
-      entry.detail || "—",
+    const tr = document.createElement("tr");
+    const riskText = entry.risk.charAt(0).toUpperCase() + entry.risk.slice(1);
+    const cols = [
+      { text: ts, cls: "mono" },
+      { text: entry.file, cls: "mono" },
+      { text: entry.source, cls: "" },
+      { text: `${entry.synthetic.toFixed(1)}%`, cls: "mono" },
+      { text: `${entry.confidence.toFixed(1)}%`, cls: "mono" },
+      { text: riskText, cls: `risk-${entry.risk}` },
     ];
-    cells.forEach((val, idx) => {
+    cols.forEach((c) => {
       const td = document.createElement("td");
-      td.textContent = val;
-      if (idx === 5) td.className = `cell-risk-${entry.risk}`;
-      row.appendChild(td);
+      td.textContent = c.text;
+      if (c.cls) td.className = c.cls;
+      tr.appendChild(td);
     });
-    logBody.prepend(row);
-    while (logBody.rows.length > MAX_LOGS) logBody.deleteRow(logBody.rows.length - 1);
-    state.logs.unshift({ time: ts, ...entry });
-    if (state.logs.length > MAX_LOGS) state.logs.pop();
+    historyBody.prepend(tr);
+    while (historyBody.rows.length > MAX_HISTORY) {
+      historyBody.deleteRow(historyBody.rows.length - 1);
+    }
+    state.history.unshift({ time: ts, ...entry });
+    if (state.history.length > MAX_HISTORY) state.history.pop();
   }
 
-  function renderVerdict(entry) {
-    syntheticValue.textContent = entry.isSafe ? "—" : `${entry.synthetic_pct.toFixed(1)}%`;
-    syntheticFill.style.width = `${entry.isSafe ? 0 : Math.max(0, Math.min(100, entry.synthetic_pct))}%`;
-    syntheticFill.style.backgroundColor = entry.isSafe ? "#647084" : colorForPct(entry.synthetic_pct);
-    riskBadge.textContent = entry.risk === "high" ? "HIGH RISK" : entry.risk.toUpperCase();
-    riskBadge.className = `risk-badge ${entry.risk}`;
-    sourceLine.textContent = `Source: ${entry.source.toUpperCase()} · ${entry.name || entry.detail}`;
+  function renderResult(data, recordHistory = true) {
+    state.curve = [...data.curve];
+    state.currentRisk = data.risk;
+    const tone = riskClass(data.risk);
 
-    confidenceValue.textContent = `${entry.confidence_pct.toFixed(1)}%`;
-    confidenceBar.style.width = `${entry.confidence_pct}%`;
+    sourcePill.textContent = data.source;
+    sampleTitle.textContent = data.title;
+    sampleFile.textContent = data.file;
+    bigScore.textContent = `${data.synthetic.toFixed(1)}%`;
+    bigScore.className = `big-score ${tone}`;
+    interpSub.textContent = interpText(data.risk, data.synthetic);
+    interpSub.className = `interp-sub ${tone}`;
 
-    if (typeof entry.spectra_aasist3 === "number") {
-      spectraValue.textContent = `${entry.spectra_aasist3.toFixed(1)}%`;
-      spectraBar.style.width = `${entry.spectra_aasist3}%`;
-      spectraBar.style.backgroundColor = colorForPct(entry.spectra_aasist3);
-    } else {
-      spectraValue.textContent = "—";
-      spectraBar.style.width = "0%";
+    gaugeFill.style.width = `${Math.max(0, Math.min(100, data.synthetic))}%`;
+    gaugeFill.style.backgroundColor = colorForRisk(data.risk);
+    verdictNote.textContent = data.note;
+
+    data.metrics.forEach(([lbl, val], idx) => {
+      if (metricEls[idx]) {
+        metricEls[idx][0].textContent = lbl;
+        metricEls[idx][1].textContent = val;
+      }
+    });
+
+    chartTitle.textContent = data.chartTitle || "Sample readings";
+    drawChart(state.curve, data.risk);
+
+    if (data.risk === "high" && data.source !== "Sample result") {
+      playAlertTone();
     }
-
-    if (typeof entry.wav2vec2_ad === "number") {
-      w2vValue.textContent = `${entry.wav2vec2_ad.toFixed(1)}%`;
-      w2vBar.style.width = `${entry.wav2vec2_ad}%`;
-      w2vBar.style.backgroundColor = colorForPct(entry.wav2vec2_ad);
-    } else {
-      w2vValue.textContent = "—";
-      w2vBar.style.width = "0%";
+    if (recordHistory) {
+      addHistoryRow({
+        file: data.file,
+        source: data.source,
+        synthetic: data.synthetic,
+        confidence: data.confidence,
+        risk: data.risk,
+      });
     }
-
-    if (typeof entry.agreement_pct === "number") {
-      agreementValue.textContent = `${entry.agreement_pct.toFixed(1)}%`;
-      agreementBar.style.width = `${entry.agreement_pct}%`;
-    } else {
-      agreementValue.textContent = "—";
-      agreementBar.style.width = "0%";
-    }
-    modeSub.textContent = `Mode: ${entry.source}`;
-
-    alertPill.classList.toggle("hidden", !entry.alert);
-    alertBanner.classList.toggle("hidden", !entry.alert);
-    if (entry.alert) {
-      alertBannerText.textContent =
-        `Possible AI-generated voice detected in ${entry.name || "audio"} (${entry.synthetic_pct.toFixed(1)}% synthetic).`;
-      playChime();
-    }
-    appendLog(entry);
   }
 
-  replayCards.forEach((btn) => {
-    btn.addEventListener("click", () => {
+  replayRows.forEach((row) => {
+    row.addEventListener("click", () => {
       stopMic();
-      replayCards.forEach((c) => c.classList.remove("is-active"));
-      btn.classList.add("is-active");
-      const r = BENCHMARK_REPLAYS[btn.dataset.replay];
-      if (!r) return;
-      state.timeline = [...r.curve];
-      drawTimeline();
-      updateVu(r.risk === "low" ? -19.2 : -17.4, 0.84);
-      renderVerdict(r);
+      replayRows.forEach((r) => r.classList.remove("is-selected"));
+      row.classList.add("is-selected");
+      const sample = SAMPLES[row.dataset.replay];
+      if (!sample) return;
+      updateMeter(-Infinity);
+      renderResult({ ...sample, chartTitle: "Sample readings" }, true);
     });
   });
 
@@ -333,14 +360,15 @@
     }
     startMicBtn.disabled = false;
     stopMicBtn.disabled = true;
-    streamStatus.classList.remove("is-live");
-    streamStatusText.textContent = "IDLE";
+    micStatus.textContent = "Off";
+    micStatus.classList.remove("is-live");
+    updateMeter(-Infinity);
   }
 
   startMicBtn.addEventListener("click", async () => {
     micError.classList.add("hidden");
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      micError.textContent = "Browser microphone capture is unavailable in this context.";
+      micError.textContent = "Microphone access is not available in this browser context.";
       micError.classList.remove("hidden");
       return;
     }
@@ -355,11 +383,12 @@
 
       state.micStream = stream;
       state.micCtx = ctx;
-      state.timeline = [];
+      state.curve = [];
+      replayRows.forEach((r) => r.classList.remove("is-selected"));
       startMicBtn.disabled = true;
       stopMicBtn.disabled = false;
-      streamStatus.classList.add("is-live");
-      streamStatusText.textContent = "LIVE PREVIEW";
+      micStatus.textContent = "Live";
+      micStatus.classList.add("is-live");
 
       const timeBuf = new Float32Array(analyser.fftSize);
       const freqBuf = new Float32Array(analyser.frequencyBinCount);
@@ -376,41 +405,57 @@
         analyser.getFloatFrequencyData(freqBuf);
         let totalPow = 1e-12;
         let speechPow = 0;
-        for (let i = 0; i < freqBuf.length; i++) {
+        let geoLogSum = 0;
+        let activeBins = 0;
+        for (let i = 1; i < freqBuf.length; i++) {
           const f = (i / freqBuf.length) * nyquist;
-          const p = Math.pow(10, freqBuf[i] / 10);
+          const p = Math.max(1e-12, Math.pow(10, freqBuf[i] / 10));
           totalPow += p;
-          if (f >= 300 && f <= 3400) speechPow += p;
+          if (f >= 300 && f <= 3400) {
+            speechPow += p;
+            geoLogSum += Math.log(p);
+            activeBins++;
+          }
         }
         const speechRatio = Math.min(1, speechPow / totalPow);
-        updateVu(db, speechRatio);
+        updateMeter(db);
 
         if (ts - state.lastSampleAt >= 750) {
           state.lastSampleAt = ts;
-          const isSafe = db < -42 || speechRatio < 0.15;
-          // Client-side preview cue only (capped confidence; use local server for ONNX neural verdict).
-          const previewSynth = isSafe ? 50.0 : Math.max(8, Math.min(55, 22 + (1 - speechRatio) * 35));
-          if (!isSafe) {
-            state.timeline.push(previewSynth);
-            if (state.timeline.length > MAX_TIMELINE) state.timeline.shift();
-            drawTimeline();
+          const isSpeech = db >= -42 && speechRatio >= 0.15;
+          const meanLin = speechPow / Math.max(activeBins, 1);
+          const flatness = Math.min(1, Math.exp(geoLogSum / Math.max(activeBins, 1)) / Math.max(meanLin, 1e-12));
+          const heuristic = isSpeech ? Math.max(5, Math.min(62, flatness * 120 + (1 - speechRatio) * 28)) : 50.0;
+          if (isSpeech) {
+            state.curve.push(heuristic);
+            if (state.curve.length > MAX_MIC_POINTS) state.curve.shift();
           }
-          renderVerdict({
-            name: "Live mic (spectral preview)",
-            synthetic_pct: previewSynth,
-            confidence_pct: isSafe ? 15.0 : 32.0,
-            risk: isSafe ? "uncertain" : "low",
-            alert: false,
-            isSafe,
-            source: "browser_preview",
-            detail: `${db.toFixed(1)} dB · VAD ${Math.round(speechRatio * 100)}%`,
-          });
+          renderResult(
+            {
+              title: "Live microphone",
+              file: `${db.toFixed(1)} dBFS`,
+              source: "Live preview",
+              synthetic: isSpeech ? heuristic : 0.0,
+              confidence: isSpeech ? 38.0 : 15.0,
+              risk: isSpeech ? (heuristic >= 58 ? "medium" : "low") : "uncertain",
+              note: "Browser preview estimates speech activity and spectral balance locally.",
+              chartTitle: "Live readings",
+              metrics: [
+                ["Confidence", isSpeech ? "38.0%" : "15.0%"],
+                ["Speech activity", `${Math.round(speechRatio * 100)}%`],
+                ["Input level", `${db.toFixed(1)} dB`],
+                ["Flatness", flatness.toFixed(3)],
+              ],
+              curve: state.curve.length ? state.curve : [0],
+            },
+            isSpeech
+          );
         }
         state.micRaf = requestAnimationFrame(tick);
       };
       state.micRaf = requestAnimationFrame(tick);
     } catch (_) {
-      micError.textContent = "Microphone access denied. You can still use Benchmark Replays or File Inspector.";
+      micError.textContent = "Microphone access was denied. Try inspecting a file or a sample result.";
       micError.classList.remove("hidden");
       stopMic();
     }
@@ -418,59 +463,94 @@
 
   stopMicBtn.addEventListener("click", stopMic);
 
-  async function inspectLocalFile(file) {
+  function computeSegmentMetrics(samples, sr) {
+    let sq = 0;
+    let zc = 0;
+    for (let i = 0; i < samples.length; i++) {
+      sq += samples[i] * samples[i];
+      if (i > 0 && (samples[i] >= 0) !== (samples[i - 1] >= 0)) zc++;
+    }
+    const rms = Math.sqrt(sq / Math.max(samples.length, 1) + 1e-12);
+    const db = Math.max(-96, 20 * Math.log10(rms + 1e-12));
+    const zcr = zc / Math.max(samples.length - 1, 1);
+    const frameLen = Math.max(1, Math.floor(sr * 0.025));
+    const frames = Math.max(1, Math.floor(samples.length / frameLen));
+    let active = 0;
+    for (let f = 0; f < frames; f++) {
+      let fsq = 0;
+      const off = f * frameLen;
+      for (let j = 0; j < frameLen; j++) fsq += samples[off + j] * samples[off + j];
+      const fdb = 20 * Math.log10(Math.sqrt(fsq / frameLen + 1e-12) + 1e-12);
+      if (fdb >= -42) active++;
+    }
+    const activity = active / frames;
+    // Heuristic tonal smoothness proxy (browser preview only, capped below alarm threshold).
+    const zcrDev = Math.min(1, Math.abs(zcr - 0.09) / 0.14);
+    const score = Math.max(6, Math.min(58, (1 - activity) * 20 + zcrDev * 38));
+    return { db, activity, zcr, score };
+  }
+
+  async function inspectFile(file) {
     if (!file) return;
     stopMic();
-    dropTitle.textContent = `Inspecting ${file.name}…`;
+    replayRows.forEach((r) => r.classList.remove("is-selected"));
+    chooseBtn.textContent = "Inspecting...";
     try {
       const buf = await file.arrayBuffer();
       const Ctx = window.AudioContext || window.webkitAudioContext;
       const ctx = new Ctx();
       const audioBuf = await ctx.decodeAudioData(buf);
       const pcm = audioBuf.getChannelData(0);
-      let sq = 0;
-      for (let i = 0; i < pcm.length; i++) sq += pcm[i] * pcm[i];
-      const rms = Math.sqrt(sq / Math.max(1, pcm.length) + 1e-12);
-      const db = Math.max(-96, 20 * Math.log10(rms + 1e-12));
+      const sr = audioBuf.sampleRate;
+      const segCount = Math.min(6, Math.max(2, Math.floor(audioBuf.duration)));
+      const segLen = Math.floor(pcm.length / segCount);
+      const segScores = [];
+      let sumDb = 0;
+      let sumAct = 0;
+      let sumZcr = 0;
 
-      let activeFrames = 0;
-      const frameSize = Math.max(1, Math.floor(audioBuf.sampleRate * 0.025));
-      const totalFrames = Math.max(1, Math.floor(pcm.length / frameSize));
-      for (let f = 0; f < totalFrames; f++) {
-        let fsq = 0;
-        const start = f * frameSize;
-        for (let j = 0; j < frameSize; j++) fsq += pcm[start + j] * pcm[start + j];
-        const fdb = 20 * Math.log10(Math.sqrt(fsq / frameSize + 1e-12) + 1e-12);
-        if (fdb >= -42) activeFrames++;
+      for (let i = 0; i < segCount; i++) {
+        const slice = pcm.subarray(i * segLen, (i + 1) * segLen);
+        const m = computeSegmentMetrics(slice, sr);
+        segScores.push(Number(m.score.toFixed(1)));
+        sumDb += m.db;
+        sumAct += m.activity;
+        sumZcr += m.zcr;
       }
-      const vadRatio = activeFrames / totalFrames;
       await ctx.close();
 
-      updateVu(db, vadRatio);
-      lastScanCard.classList.remove("hidden");
-      lastScanName.textContent = file.name;
-      lastScanMeta.textContent = `${audioBuf.duration.toFixed(2)}s · ${audioBuf.sampleRate} Hz · VAD ${Math.round(vadRatio * 100)}%`;
-      lastScanScore.textContent = `${db.toFixed(1)} dB`;
-      lastScanScore.style.color = vadRatio >= 0.15 ? "#22c55e" : "#94a0b2";
+      const avgDb = sumDb / segCount;
+      const avgAct = sumAct / segCount;
+      const avgZcr = sumZcr / segCount;
+      const avgScore = segScores.reduce((a, b) => a + b, 0) / segScores.length;
+      const isSpeech = avgDb >= -42 && avgAct >= 0.15;
+      const risk = !isSpeech ? "uncertain" : avgScore >= 52 ? "medium" : "low";
 
-      renderVerdict({
-        name: file.name,
-        synthetic_pct: 50.0,
-        confidence_pct: 25.0,
-        risk: "uncertain",
-        alert: false,
-        isSafe: true,
-        source: "local_inspector",
-        detail: `${audioBuf.duration.toFixed(1)}s · ${db.toFixed(1)} dB · run locally for ONNX`,
-      });
+      updateMeter(avgDb);
+      renderResult(
+        {
+          title: "Local file inspection",
+          file: file.name,
+          source: "File analysis",
+          synthetic: isSpeech ? avgScore : 0.0,
+          confidence: isSpeech ? 42.0 : 15.0,
+          risk,
+          note: `Decoded ${audioBuf.duration.toFixed(2)}s at ${sr} Hz in your browser using basic acoustic heuristics.`,
+          chartTitle: "Segment readings",
+          metrics: [
+            ["Confidence", isSpeech ? "42.0%" : "15.0%"],
+            ["Speech activity", `${Math.round(avgAct * 100)}%`],
+            ["Input level", `${avgDb.toFixed(1)} dB`],
+            ["Zero crossing", avgZcr.toFixed(3)],
+          ],
+          curve: segScores,
+        },
+        true
+      );
     } catch (_) {
-      lastScanCard.classList.remove("hidden");
-      lastScanName.textContent = file.name;
-      lastScanMeta.textContent = "Could not decode container in browser";
-      lastScanScore.textContent = "ERR";
-      lastScanScore.style.color = "#ef4444";
+      verdictNote.textContent = `Could not decode ${file.name} in this browser.`;
     } finally {
-      dropTitle.textContent = "Drop audio clip to inspect locally";
+      chooseBtn.textContent = "Choose audio file";
     }
   }
 
@@ -482,7 +562,7 @@
     }
   });
   fileInput.addEventListener("change", () => {
-    if (fileInput.files && fileInput.files[0]) inspectLocalFile(fileInput.files[0]);
+    if (fileInput.files && fileInput.files[0]) inspectFile(fileInput.files[0]);
     fileInput.value = "";
   });
   dropZone.addEventListener("dragover", (e) => {
@@ -494,52 +574,40 @@
     e.preventDefault();
     dropZone.classList.remove("drag-over");
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
-      inspectLocalFile(e.dataTransfer.files[0]);
+      inspectFile(e.dataTransfer.files[0]);
     }
   });
 
   chimeToggle.addEventListener("click", () => {
-    state.chimeEnabled = !state.chimeEnabled;
-    chimeToggle.setAttribute("aria-pressed", String(state.chimeEnabled));
-    chimeState.textContent = state.chimeEnabled ? "ON" : "OFF";
+    state.soundOn = !state.soundOn;
+    chimeToggle.setAttribute("aria-pressed", String(state.soundOn));
+    chimeToggle.textContent = state.soundOn ? "On" : "Off";
   });
 
   clearLogBtn.addEventListener("click", () => {
-    state.logs = [];
-    logBody.innerHTML = "";
+    state.history = [];
+    historyBody.innerHTML = "";
     const tr = document.createElement("tr");
     tr.className = "empty-row";
     const td = document.createElement("td");
-    td.colSpan = 8;
-    td.textContent = "Log cleared.";
+    td.colSpan = 6;
+    td.textContent = "No entries yet.";
     tr.appendChild(td);
-    logBody.appendChild(tr);
+    historyBody.appendChild(tr);
   });
 
   exportLogBtn.addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify(state.logs, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(state.history, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `voiceguard-demo-log-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.json`;
+    a.download = `voiceguard-history-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.json`;
     a.click();
     URL.revokeObjectURL(url);
   });
 
-  copySetupBtn.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(setupCode.textContent);
-      copySetupBtn.textContent = "Copied!";
-      setTimeout(() => { copySetupBtn.textContent = "Copy"; }, 1800);
-    } catch (_) {
-      copySetupBtn.textContent = "Select & Copy";
-    }
-  });
+  window.addEventListener("resize", () => drawChart(state.curve, state.currentRisk));
 
-  window.addEventListener("resize", drawTimeline);
-
-  // Boot with the verified ElevenLabs high-risk replay so visitors immediately see the console live
-  const defaultReplay = document.querySelector('[data-replay="fake_high"]');
-  if (defaultReplay) defaultReplay.click();
-  else drawTimeline();
+  // Initial state matches the selected ElevenLabs sample result cleanly
+  renderResult({ ...SAMPLES.fake_high, chartTitle: "Sample readings" }, true);
 })();

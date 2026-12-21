@@ -76,8 +76,8 @@ class ModelsConfig:
   wav2vec2_onnx: Path = field(default_factory=lambda: ROOT / "weights" / "wav2vec2_antideepfake.onnx")
   enable_spectra: bool = True
   enable_wav2vec2: bool = True
-  spectra_weight: float = 0.55
-  wav2vec2_weight: float = 0.45
+  spectra_weight: float = 0.60
+  wav2vec2_weight: float = 0.40
   enable_rawnet2: bool = False
   rawnet_weights: Path = field(default_factory=lambda: ROOT / "weights" / "rawnet2_asvspoof.pth")
   onnx_path: Path = field(default_factory=lambda: ROOT / "weights" / "rawnet2.onnx")

@@ -1,3 +1,3 @@
-"""VoiceGuard — real-time AI-voice (deepfake) detector for calls."""
+"""VoiceGuard: real-time AI-voice detection for calls."""
 
 __version__ = "1.0.0"

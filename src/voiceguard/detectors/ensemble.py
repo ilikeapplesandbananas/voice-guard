@@ -74,7 +74,7 @@ class FallbackDetectorChain:
 
     if not self._models:
       self._warnings.append("no_neural_models_loaded_running_spectral_fallback")
-      logger.warning("No verified neural models loaded — run: python scripts/download_weights.py")
+      logger.warning("No verified neural models loaded; run scripts/download_weights.py")
 
   @property
   def has_neural_models(self) -> bool:

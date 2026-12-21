@@ -1,4 +1,4 @@
-"""Hardened FastAPI acoustic forensics console with CSWSH protection & session auth."""
+"""FastAPI audio analysis server with origin checks and session auth."""
 
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ def _summarize_chunks(chunks: list[dict[str, Any]], duration_sec: float, status:
 
 
 def create_app(cfg: AppConfig, session_token: str | None = None) -> FastAPI:
-  app = FastAPI(title="VoiceGuard", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
+  app = FastAPI(title="VoiceGuard", version="1.0.0", docs_url=None, redoc_url=None, openapi_url=None)
   token = session_token or os.environ.get("VOICEGUARD_TOKEN") or generate_session_token()
   app.state.session_token = token
 
@@ -185,7 +185,7 @@ def create_app(cfg: AppConfig, session_token: str | None = None) -> FastAPI:
     st = shared_detector.status()
     return {
       "status": st["status"],
-      "version": "2.0.0",
+      "version": "1.0.0",
       "models": st["models"],
       "integrity_verified": st["integrity_verified"],
       "warnings": st["warnings"],

@@ -47,7 +47,7 @@ class RawNet2Detector:
       return
     expected = get_expected_sha256(path, model_key=model_key)
     if not expected:
-      logger.warning("No pinned/manifest SHA-256 found for %s — skipping strict hash check.", path.name)
+      logger.warning("No pinned/manifest SHA-256 found for %s; skipping strict hash check.", path.name)
       return
     ok, detail = verify_file_integrity(path, expected)
     if not ok:

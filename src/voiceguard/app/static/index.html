@@ -3,228 +3,171 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoiceGuard — Acoustic Forensics Console</title>
+  <title>VoiceGuard</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="logo-box" aria-hidden="true">
-        <svg viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-          <path d="M8 1L14.5 3.6V8.6C14.5 12.6 11.7 15.4 8 16.8C4.3 15.4 1.5 12.6 1.5 8.6V3.6L8 1Z" />
-          <path d="M5 8.8H6.4L7.4 6.2L8.6 11.4L9.7 8.8H11" stroke-linecap="round" />
+  <div class="page">
+    <header class="topbar">
+      <div class="wordmark">
+        <svg class="logo-shield" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2.5L20 5.6V11.6C20 16.5 16.5 20.1 12 21.5C7.5 20.1 4 16.5 4 11.6V5.6L12 2.5Z" stroke="#234B47" stroke-width="1.6" stroke-linejoin="round" />
+          <path d="M8 12H9.6L10.9 9L13 15L14.4 12H16" stroke="#234B47" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
+        <span class="brand-name">VoiceGuard</span>
       </div>
-      <span class="wordmark">VOICEGUARD</span>
-      <span class="version-tag">v2.0</span>
-    </div>
 
-    <div class="status-badges">
-      <div class="badge badge-pending" id="integrityBadge">
-        <span class="dot"></span>
-        <span id="integrityText">CHECKING INTEGRITY</span>
+      <div class="utility-controls">
+        <span class="utility-label">Alert sound</span>
+        <button type="button" class="sound-toggle" id="chimeToggle" aria-pressed="true">On</button>
       </div>
-      <div class="badge badge-neutral" id="modelStackBadge">LOADING MODELS</div>
-      <button type="button" class="badge badge-toggle" id="chimeToggle" aria-pressed="true">
-        Alert Chime: <strong id="chimeState">ON</strong>
-      </button>
-    </div>
-  </header>
+    </header>
 
-  <div class="system-warning hidden" id="systemWarning" role="alert"></div>
+    <div class="system-warning hidden" id="systemWarning" role="alert"></div>
 
-  <main class="workspace">
-    <!-- LEFT RAIL -->
-    <aside class="left-rail">
-      <section class="panel" aria-labelledby="liveMonitorTitle">
-        <div class="panel-header">
-          <h2 class="eyebrow" id="liveMonitorTitle">Live Monitor</h2>
-          <span class="stream-status" id="streamStatus">
-            <span class="dot"></span>
-            <span id="streamStatusText">IDLE</span>
-          </span>
-        </div>
+    <section class="intro">
+      <div class="intro-copy">
+        <h1>Audio analysis</h1>
+        <p>Inspect an audio file or monitor your microphone in real time.</p>
+      </div>
+      <div class="privacy-note">
+        <strong>Private analysis</strong>
+        <span>Your audio stays on this device.</span>
+      </div>
+    </section>
 
-        <div class="field">
-          <label class="field-label" for="deviceSelect">Audio Input Device</label>
+    <main class="workspace">
+      <aside class="sidebar">
+        <section class="card" aria-labelledby="fileCardTitle">
+          <h2 class="card-title" id="fileCardTitle">Inspect a file</h2>
+          <p class="card-desc">Analyze an audio recording for synthetic voice patterns.</p>
+          <div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="Choose audio file">
+            <input type="file" id="fileInput" accept=".wav,.flac,.mp3,.ogg,.m4a" hidden />
+            <span class="btn-pine" id="chooseBtn">Choose audio file</span>
+            <span class="drop-hint">or drop WAV, FLAC, MP3, OGG or M4A</span>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="micCardTitle">
+          <div class="mic-header">
+            <h2 class="card-title-sm" id="micCardTitle">Microphone monitor</h2>
+            <span class="mic-status" id="micStatus">Off</span>
+          </div>
+          <label class="field-label" for="deviceSelect">Input device</label>
           <select id="deviceSelect" class="select-input">
-            <option value="">Default input device</option>
+            <option value="">System default input</option>
           </select>
-        </div>
-
-        <div class="vu-block">
-          <div class="vu-header">
-            <span class="field-label">Input Level · VAD</span>
-            <span class="mono-val" id="rmsDbLabel">— dBFS</span>
+          <p class="card-desc-tight">Live level and speech activity.</p>
+          <div class="meter" id="vuMeter" aria-label="Microphone input level"></div>
+          <div class="mic-actions">
+            <button type="button" class="btn-outline" id="startMicBtn">Start monitor</button>
+            <button type="button" class="btn-outline" id="stopMicBtn" disabled>Stop</button>
           </div>
-          <div class="vu-meter" id="vuMeter" aria-label="Audio input level meter"></div>
-          <div class="vu-footer">
-            <span class="vad-label" id="vadLabel">WAITING FOR AUDIO</span>
-            <span class="meta-mono" id="gateLabel">Gate: -42 dB</span>
+          <p class="mic-error hidden" id="micError" role="alert"></p>
+        </section>
+      </aside>
+
+      <section class="result-panel" aria-labelledby="resultHeading">
+        <div class="verdict">
+          <div class="verdict-heading">
+            <h2 id="resultHeading">Analysis result</h2>
+            <span class="source-pill" id="sourcePill">Ready</span>
           </div>
-        </div>
 
-        <div class="btn-row">
-          <button type="button" class="btn btn-primary" id="startBtn">Start Monitor</button>
-          <button type="button" class="btn btn-secondary" id="stopBtn" disabled>Stop</button>
-        </div>
-
-        <div class="panel-footer">
-          <span class="meta-mono" id="streamMetaLeft">16 kHz mono</span>
-          <span class="meta-mono" id="streamMetaRight">4.04s / 0.75s hop</span>
-        </div>
-      </section>
-
-      <section class="panel" aria-labelledby="fileForensicsTitle">
-        <div class="panel-header">
-          <h2 class="eyebrow" id="fileForensicsTitle">File Forensics</h2>
-        </div>
-
-        <div class="dropzone" id="dropZone" role="button" tabindex="0" aria-label="Upload audio clip for analysis">
-          <input type="file" id="fileInput" accept=".wav,.flac,.mp3,.ogg,.m4a" hidden />
-          <div class="dropzone-title" id="dropTitle">Drop audio clip to analyze</div>
-          <div class="meta-mono">WAV · FLAC · MP3 · OGG · M4A</div>
-          <div class="dropzone-sub">Max 25 MB · Magic-byte validated</div>
-        </div>
-
-        <div class="last-scan hidden" id="lastScanCard">
-          <div class="last-scan-info">
-            <div class="last-scan-name" id="lastScanName">—</div>
-            <div class="last-scan-meta" id="lastScanMeta">—</div>
+          <div class="selected-sample">
+            <span class="sample-title" id="sampleTitle">No audio analyzed yet</span>
+            <span class="sample-dot" aria-hidden="true">·</span>
+            <span class="sample-file" id="sampleFile">Choose a file or start monitor</span>
           </div>
-          <div class="last-scan-score" id="lastScanScore">—</div>
-        </div>
-      </section>
 
-      <section class="panel security-panel" aria-labelledby="secControlsTitle">
-        <div class="panel-header">
-          <h2 class="eyebrow" id="secControlsTitle">Security Controls</h2>
-        </div>
-        <ul class="sec-list">
-          <li><span>CSWSH Origin Lock</span><strong class="ok">ACTIVE</strong></li>
-          <li><span>Token Session Auth</span><strong class="ok">ACTIVE</strong></li>
-          <li><span>Pickle Deserialization</span><strong class="ok">BLOCKED</strong></li>
-          <li><span>Path-based /ws/file</span><strong class="ok">REMOVED</strong></li>
-        </ul>
-      </section>
-    </aside>
-
-    <!-- RIGHT WORKSPACE -->
-    <div class="right-workspace">
-      <section class="panel verdict-card" aria-labelledby="verdictLabel">
-        <div class="verdict-top">
-          <div class="verdict-main">
-            <div class="eyebrow" id="verdictLabel">Synthetic Likelihood</div>
-            <div class="verdict-number-row">
-              <div class="verdict-value" id="syntheticValue">—</div>
-              <span class="risk-badge uncertain" id="riskBadge">IDLE</span>
+          <div class="likelihood-row">
+            <div class="big-score tone-muted" id="bigScore">0.0%</div>
+            <div class="score-interp">
+              <div class="interp-title">Synthetic likelihood</div>
+              <div class="interp-sub tone-muted" id="interpSub">Waiting for speech audio</div>
             </div>
           </div>
 
-          <div class="verdict-side">
-            <div class="streak-badge hidden" id="alertPill">
-              <span class="dot"></span>
-              <span id="alertPillText">ALERT ACTIVE</span>
+          <div class="scale-block">
+            <div class="gauge">
+              <div class="gauge-fill" id="gaugeFill"></div>
+              <div class="gauge-marker" aria-hidden="true"></div>
             </div>
-            <div class="meta-mono" id="sourceLine">Source: — · Chunk —</div>
+            <div class="scale-labels">
+              <span>0%  Human</span>
+              <span>100%  Synthetic</span>
+            </div>
+          </div>
+
+          <p class="verdict-note" id="verdictNote">Drop a recording or start live monitoring to see results.</p>
+        </div>
+
+        <div class="breakdown-strip">
+          <div class="metric">
+            <span class="metric-label">Confidence</span>
+            <span class="metric-value" id="m1Value">0.0%</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Spectra-AASIST3</span>
+            <span class="metric-value" id="m2Value">0.0%</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Wav2Vec2-AD</span>
+            <span class="metric-value" id="m3Value">0.0%</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Model agreement</span>
+            <span class="metric-value" id="m4Value">0.0%</span>
           </div>
         </div>
 
-        <div class="gauge-wrap">
-          <div class="gauge-track" id="gaugeTrack">
-            <div class="gauge-fill" id="syntheticFill"></div>
-            <div class="gauge-threshold" id="thresholdTick" title="Alert threshold"></div>
+        <div class="chart-section">
+          <div class="chart-header">
+            <h3 id="chartTitle">Readings</h3>
+            <div class="chart-legend">
+              <span class="dash-sample" aria-hidden="true">
+                <i></i><i></i><i></i>
+              </span>
+              <span id="legendThreshText">70% alert threshold</span>
+            </div>
           </div>
-          <div class="gauge-scale">
-            <span>0% HUMAN</span>
-            <span>50%</span>
-            <span class="threshold-text" id="thresholdScaleLabel">70% THRESHOLD</span>
-            <span>100% SYNTHETIC</span>
+          <div class="plot-box">
+            <canvas id="readingsCanvas" width="880" height="195"></canvas>
           </div>
-        </div>
-
-        <div class="alert-banner hidden" id="alertBanner" role="alert" aria-live="assertive">
-          <span class="alert-icon" aria-hidden="true">!</span>
-          <span id="alertBannerText">Possible AI-generated voice detected — verify the caller via an out-of-band channel.</span>
         </div>
       </section>
+    </main>
 
-      <section class="telemetry-strip" aria-label="Model Telemetry">
-        <div class="metric-card">
-          <div class="eyebrow">Confidence</div>
-          <div class="metric-value" id="confidenceValue">—</div>
-          <div class="mini-track"><span class="mini-fill conf-fill" id="confidenceBar"></span></div>
-          <div class="metric-sub" id="confidenceSub">Calibrated trust</div>
+    <section class="history-section" aria-labelledby="historyTitle">
+      <div class="history-header">
+        <h2 id="historyTitle">Session history</h2>
+        <div class="history-actions">
+          <button type="button" class="btn-text" id="clearLogBtn">Clear</button>
+          <button type="button" class="btn-export" id="exportLogBtn">Export JSON</button>
         </div>
+      </div>
 
-        <div class="metric-card">
-          <div class="eyebrow">Spectra-AASIST3</div>
-          <div class="metric-value" id="spectraValue">—</div>
-          <div class="mini-track"><span class="mini-fill" id="spectraBar"></span></div>
-          <div class="metric-sub">XLS-R + KAN-AASIST3</div>
-        </div>
-
-        <div class="metric-card">
-          <div class="eyebrow">Wav2Vec2-AD</div>
-          <div class="metric-value" id="w2vValue">—</div>
-          <div class="mini-track"><span class="mini-fill" id="w2vBar"></span></div>
-          <div class="metric-sub">RawBoost SSL model</div>
-        </div>
-
-        <div class="metric-card">
-          <div class="eyebrow">Agreement</div>
-          <div class="metric-value" id="agreementValue">—</div>
-          <div class="mini-track"><span class="mini-fill safe-fill" id="agreementBar"></span></div>
-          <div class="metric-sub" id="latencySub">Latency: — ms</div>
-        </div>
-      </section>
-
-      <section class="panel timeline-card" aria-labelledby="timelineTitle">
-        <div class="panel-header">
-          <h2 class="eyebrow" id="timelineTitle">60s Synthetic Probability Timeline</h2>
-          <div class="legend">
-            <span><i class="legend-line"></i> Synthetic %</span>
-            <span><i class="legend-dash"></i> Threshold (<span id="legendThresh">70</span>%)</span>
-          </div>
-        </div>
-        <div class="plot-wrap">
-          <canvas id="timelineCanvas" width="840" height="140"></canvas>
-        </div>
-      </section>
-
-      <section class="panel log-card" aria-labelledby="logTitle">
-        <div class="panel-header">
-          <h2 class="eyebrow" id="logTitle">Forensic Event Log</h2>
-          <div class="log-actions">
-            <button type="button" class="btn-ghost" id="clearLogBtn">Clear</button>
-            <button type="button" class="btn-ghost" id="exportLogBtn">Export JSON</button>
-          </div>
-        </div>
-
-        <div class="table-wrap">
-          <table class="log-table">
-            <thead>
-              <tr>
-                <th>TIME</th>
-                <th>SYNTH</th>
-                <th>CONF</th>
-                <th>SPECTRA</th>
-                <th>W2V2-AD</th>
-                <th>RISK</th>
-                <th>SOURCE</th>
-                <th>LAT</th>
-              </tr>
-            </thead>
-            <tbody id="logBody">
-              <tr class="empty-row">
-                <td colspan="8">No detections yet — start live monitoring or drop an audio clip.</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-  </main>
+      <div class="history-table-wrap">
+        <table class="history-table">
+          <thead>
+            <tr>
+              <th class="col-time">Time</th>
+              <th class="col-sample">Sample</th>
+              <th class="col-source">Source</th>
+              <th class="col-synth">Synthetic</th>
+              <th class="col-conf">Confidence</th>
+              <th class="col-risk">Risk</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr class="empty-row">
+              <td colspan="6">No entries yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 
   <script src="/static/app.js"></script>
 </body>

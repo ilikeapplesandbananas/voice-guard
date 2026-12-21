@@ -88,8 +88,8 @@ def cmd_live(args: argparse.Namespace) -> None:
   )
   capture.start()
   print(
-    f"Listening @ {capture.actual_sample_rate} Hz ({capture.actual_channels}ch) "
-    "— Ctrl+C to stop. For Zoom/Teams, use a loopback / Stereo Mix / VB-Audio device."
+    f"Listening @ {capture.actual_sample_rate} Hz ({capture.actual_channels}ch). "
+    "Press Ctrl+C to stop. For Zoom/Teams, use a loopback / Stereo Mix / VB-Audio device."
   )
   try:
     for block in capture.blocks():
@@ -117,7 +117,7 @@ def cmd_serve(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-  parser = argparse.ArgumentParser(description="VoiceGuard — real-time AI voice forensics detector")
+  parser = argparse.ArgumentParser(description="VoiceGuard: real-time AI voice detector")
   sub = parser.add_subparsers(dest="command", required=True)
 
   p_dev = sub.add_parser("devices", help="List audio input devices")
